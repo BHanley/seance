@@ -204,6 +204,21 @@ impl Agency {
         }
     }
 
+    /// May a seance message (tell / ask / reply / notice) from `principal`
+    /// be pasted now? Agent ownership doesn't gate it: a message neither
+    /// drives nor claims the pane, and the owner is just whoever last ran
+    /// `send` there, so gating on it held every other agent's messages until
+    /// a human keystroke reset the owner — then they all landed on top of
+    /// that keystroke. Exited, locked and a typing human still block.
+    pub fn may_message(&self, principal: &str) -> Result<(), String> {
+        let as_who = if matches!(self.owner, Owner::Agent(_)) {
+            "cli"
+        } else {
+            principal
+        };
+        self.may_inject(as_who, false)
+    }
+
     pub fn to_wire(&self) -> AgencyWire {
         AgencyWire {
             owner: self.owner.as_str(),
@@ -296,6 +311,23 @@ mod tests {
         assert!(a.may_inject("agent:w1", false).is_ok());
         assert!(a.may_inject("agent:w2", false).is_err());
         assert!(a.may_inject("cli", false).is_ok()); // orchestrator
+    }
+
+    #[test]
+    fn message_lands_on_pane_another_agent_owns() {
+        let mut a = Agency::default();
+        a.agent_claim("agent:orch");
+        assert!(a.may_inject("agent:w2", false).is_err());
+        assert!(a.may_message("agent:w2").is_ok());
+        a.drive_mode = DriveMode::LockedHuman;
+        assert!(a.may_message("agent:w2").is_err());
+        a.drive_mode = DriveMode::Pair;
+        a.human_steal();
+        assert!(a.may_message("agent:w2").is_err());
+        a.last_human_input = Some(Instant::now() - HUMAN_IDLE_GRACE - Duration::from_millis(10));
+        assert!(a.may_message("agent:w2").is_ok());
+        a.mark_exited(Some(0));
+        assert!(a.may_message("agent:w2").is_err());
     }
 
     #[test]

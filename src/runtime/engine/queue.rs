@@ -294,7 +294,7 @@ impl Engine {
             .as_ref()
             .map(|p| format!("agent:{p}"))
             .unwrap_or_else(|| "cli".into());
-        if self.panes[idx].agency.may_inject(&act, false).is_err() {
+        if self.panes[idx].agency.may_message(&act).is_err() {
             return false;
         }
         let text = self.message_paste_text(&m);
