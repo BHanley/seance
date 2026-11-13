@@ -35,6 +35,7 @@ mod menus;
 mod overview;
 mod pads;
 mod palette;
+mod prompt_menu;
 mod quicklaunch;
 mod sidebar;
 mod tiles;
@@ -289,6 +290,9 @@ pub struct SeanceApp {
     host_menus_checked: Option<std::time::Instant>,
     /// The one open menu dropdown, if any.
     host_menu: Option<menus::HostMenuOpen>,
+    /// A pane header's prompt dropdown, and its fill-in / editor modal.
+    prompt_menu: Option<prompt_menu::PromptMenuOpen>,
+    prompt_dialog: Option<prompt_menu::PromptDialog>,
     /// Monotonic open counter — stale list results check it and drop out.
     host_menu_token: u64,
     /// `✦` popover: census of the GUI windows attached to this daemon.
@@ -494,6 +498,8 @@ impl SeanceApp {
             host_menus_mtime: None,
             host_menus_checked: None,
             host_menu: None,
+            prompt_menu: None,
+            prompt_dialog: None,
             host_menu_token: 0,
             gui_menu_open: false,
             remote_cache,
@@ -1563,7 +1569,11 @@ impl SeanceApp {
                 cx.stop_propagation();
                 return;
             }
-            if self.close_host_menu(cx) {
+            if self.close_host_menu(cx) || self.close_prompt_menu(cx) {
+                cx.stop_propagation();
+                return;
+            }
+            if self.close_prompt_dialog(window, cx) {
                 cx.stop_propagation();
                 return;
             }
@@ -2666,6 +2676,7 @@ impl Render for SeanceApp {
             && self.whisper.is_none()
             && !self.notes_editor_focused(window, cx)
             && self.quicklaunch_editor.is_none()
+            && self.prompt_dialog.is_none()
         {
             self.ensure_keyboard_focus(window, cx);
         }
@@ -2964,6 +2975,8 @@ impl Render for SeanceApp {
             // Below the (deferred) menu dropdown, above everything else — the
             // click-away catcher for an open host menu.
             .children(self.render_host_menu_scrim(window, cx))
+            .children(self.render_prompt_menu(window, cx))
+            .children(self.render_prompt_dialog(cx))
             .children(self.render_palette(cx))
             .children(self.render_quicklaunch_editor(cx))
             .children(self.render_gui_menu(cx))
