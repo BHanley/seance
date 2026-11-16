@@ -663,8 +663,9 @@ impl Render for RemoteTerminalView {
                     let handle = this.focus_handle.clone();
                     window.focus(&handle, cx);
 
-                    // Ctrl+click: open hyperlink (not selection).
-                    if ev.modifiers.control {
+                    // Open a link: cmd+click on macOS (ctrl+click there is the
+                    // right-click gesture), ctrl+click elsewhere.
+                    if ev.modifiers.secondary() {
                         this.open_link_at(ev.position, window, cx);
                         return;
                     }
@@ -721,7 +722,7 @@ impl Render for RemoteTerminalView {
                 cx.listener(|this, _ev: &gpui::MouseDownEvent, window, cx| {
                     // X11/Wayland convention: middle-click pastes the PRIMARY
                     // selection (paste lands at the terminal cursor, not the
-                    // click position). Link-opening lives on ctrl+click.
+                    // click position). Link-opening lives on ctrl/cmd+click.
                     let handle = this.focus_handle.clone();
                     window.focus(&handle, cx);
                     if let Some(text) = read_primary_text(cx) {
@@ -967,7 +968,7 @@ fn selection_key(
     Some((lo.row, lo.col, hi.row, hi.col))
 }
 
-/// ctrl+click / middle-click on a link in a terminal.
+/// ctrl/cmd+click on a link in a terminal.
 fn open_uri(uri: &str) {
     crate::sysopen::open_detached(uri);
 }

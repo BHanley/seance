@@ -167,7 +167,7 @@ attention routing free.
 | ctrl+pageup / pagedown | cycle circles in the rail's list |
 | ctrl+shift+pageup / pagedown | cycle panes in this workspace |
 | ctrl+shift+v | paste |
-| ctrl+click / middle-click | open OSC-8 / URL in the default browser |
+| ctrl+click (cmd+click on macOS) | open OSC-8 / URL in the default browser |
 | mouse back / forward | walk the circles you've been in |
 | stage chip click | focus + pad drawer |
 | stage chip double-click | zoom |
