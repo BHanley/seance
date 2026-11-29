@@ -4141,8 +4141,7 @@ impl SeanceApp {
         div()
             .w(relative(0.72))
             .flex()
-            .flex_col()
-            .items_start()
+            .flex_wrap()
             .gap_2()
             .children(m.choices.iter().enumerate().map(|(i, choice)| {
                 let is_picked = picked.as_deref() == Some(choice.as_str());
@@ -4168,9 +4167,10 @@ impl SeanceApp {
                 .px_3()
                 .py_1()
                 .text_sm()
-                // A long answer wraps inside the row, left aligned.
                 .max_w_full()
                 .min_w_0()
+                .truncate()
+                .tooltip(tip_s(choice.clone()))
                 .text_left()
                 .when(!carve::slick(), |d| {
                     d.border_1().border_color(if is_picked || lead_pick {
