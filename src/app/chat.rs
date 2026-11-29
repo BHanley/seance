@@ -329,12 +329,14 @@ fn soft_ink(ink: u32, bg: u32) -> u32 {
 
 /// A bubble's time without a recolor. On a skin, `faint` sinks into the
 /// bubble (about 1.1:1 on Castle's blue-gray), so Brian's takes the text color
-/// and the lead's `dim`.
+/// and the lead's `dim`. Brian's bubble is violet on every scheme, and `faint`
+/// sinks into that too (Candlelit's is about 1.1:1), so it takes the text color
+/// skinned or not.
 fn plain_stamp(me: bool, skinned: bool, text: Hsla, dim: Hsla, faint: Hsla) -> Hsla {
     match (skinned, me) {
-        (true, true) => text,
+        (_, true) => text,
         (true, false) => dim,
-        (false, _) => faint,
+        (false, false) => faint,
     }
 }
 
@@ -4419,6 +4421,8 @@ impl SeanceApp {
                     .text_color(match (ink, accent) {
                         (Some(i), true) => hex(i.ink),
                         (Some(i), false) => hex(i.soft),
+                        // The accent violet sinks into Brian's own violet bubble.
+                        (None, true) if m.from == "me" => SeancePalette::text(),
                         (None, true) => SeancePalette::violet(),
                         (None, false) => SeancePalette::text_dim(),
                     })
@@ -5648,7 +5652,7 @@ mod tests {
         let (text, dim, faint) = (hex(0xE6E1D6), hex(0xACA79D), hex(0x75716A));
         assert_eq!(plain_stamp(true, true, text, dim, faint), text);
         assert_eq!(plain_stamp(false, true, text, dim, faint), dim);
-        assert_eq!(plain_stamp(true, false, text, dim, faint), faint);
+        assert_eq!(plain_stamp(true, false, text, dim, faint), text);
         assert_eq!(plain_stamp(false, false, text, dim, faint), faint);
     }
 
