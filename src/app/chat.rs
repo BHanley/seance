@@ -2944,7 +2944,13 @@ impl SeanceApp {
                     }),
                 )
             })
-            .child(self.chat_row_creature(c))
+            // Level with the name line, not centred on the two-line row.
+            .child(
+                div()
+                    .flex_none()
+                    .self_start()
+                    .child(self.chat_row_creature(c)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -4135,7 +4141,8 @@ impl SeanceApp {
         div()
             .w(relative(0.72))
             .flex()
-            .flex_wrap()
+            .flex_col()
+            .items_start()
             .gap_2()
             .children(m.choices.iter().enumerate().map(|(i, choice)| {
                 let is_picked = picked.as_deref() == Some(choice.as_str());
