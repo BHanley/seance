@@ -107,6 +107,12 @@ struct ThreadWindow {
     start: usize,
 }
 
+/// A Mac circle as the hub's Invoke lists it carries an `m~` mark; the spaces
+/// are saved under the plain slug, so look them up by that.
+fn space_key(ws: &str) -> &str {
+    ws.strip_prefix("m~").unwrap_or(ws)
+}
+
 impl ThreadWindow {
     /// The newest `shown` of `len` messages, never fewer than [`THREAD_WINDOW`].
     fn new(len: usize, shown: usize) -> Self {
@@ -2760,7 +2766,10 @@ impl SeanceApp {
     /// Circles in the sidebar's order: grouped by space, as Classic lists them.
     fn chat_circles_in_order(&self) -> Vec<CircleRow> {
         let local = self.subs_pref.spaces.all_circles(&self.workspaces());
-        let at = |ws: &str| local.iter().position(|l| l == ws).unwrap_or(usize::MAX);
+        let at = |ws: &str| {
+            let key = space_key(ws);
+            local.iter().position(|l| l == key).unwrap_or(usize::MAX)
+        };
         let mut rows = self.chat.circles.clone();
         rows.sort_by_key(|c| at(&c.ws));
         rows
@@ -2785,7 +2794,7 @@ impl SeanceApp {
             if active.iter().any(|a| a.ws == c.ws) {
                 continue;
             }
-            let id = spaces.space_of(&c.ws).to_string();
+            let id = spaces.space_of(space_key(&c.ws)).to_string();
             if id != space {
                 if let Some(s) = spaces.list.iter().find(|s| s.id == id) {
                     items.push(ListItem::Space {
@@ -2802,7 +2811,7 @@ impl SeanceApp {
         let shown: std::collections::HashSet<String> = self
             .chat_circles_in_order()
             .iter()
-            .map(|c| spaces.space_of(&c.ws).to_string())
+            .map(|c| spaces.space_of(space_key(&c.ws)).to_string())
             .collect();
         let names = spaces.list.iter().map(|s| (s.id.as_str(), s.name.as_str()));
         items.extend(
@@ -2950,7 +2959,7 @@ impl SeanceApp {
                 style.bg(SeancePalette::flame_dim().opacity(0.35))
             })
             .on_drop(cx.listener(move |this, drag: &DraggedCircle, _, cx| {
-                this.move_circle_to_space(&drag.slug, &id);
+                this.move_circle_to_space(space_key(&drag.slug), &id);
                 cx.notify();
             }))
             .context_menu(move |menu, _, _| {
@@ -3040,13 +3049,15 @@ impl SeanceApp {
             .drag_over::<DraggedCircle>(|style, _, _, _| style.bg(SeancePalette::violet_dim()))
             .on_drop(cx.listener(move |this, drag: &DraggedCircle, _, cx| {
                 let spaces = &this.subs_pref.spaces;
-                let target = spaces.space_of(&drop_ws).to_string();
-                match circle_drop(spaces.space_of(&drag.slug), &target, lifted) {
+                let target = spaces.space_of(space_key(&drop_ws)).to_string();
+                match circle_drop(spaces.space_of(space_key(&drag.slug)), &target, lifted) {
                     CircleDrop::Nothing => return,
                     CircleDrop::Reorder => {}
-                    CircleDrop::MoveThenReorder => this.move_circle_to_space(&drag.slug, &target),
+                    CircleDrop::MoveThenReorder => {
+                        this.move_circle_to_space(space_key(&drag.slug), &target)
+                    }
                 }
-                this.reorder_circle(&drag.slug, &drop_ws);
+                this.reorder_circle(space_key(&drag.slug), space_key(&drop_ws));
                 cx.notify();
             }))
             .context_menu(move |menu, window, cx| {
@@ -3063,7 +3074,7 @@ impl SeanceApp {
                         sub.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
                             let (ws, id) = (ws.clone(), id.clone());
                             let _ = weak.update(cx, |a, cx| {
-                                a.move_circle_to_space(&ws, &id);
+                                a.move_circle_to_space(space_key(&ws), &id);
                                 cx.notify();
                             });
                         }))
@@ -4509,7 +4520,13 @@ impl SeanceApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{circle_drop, copy_choice, CircleDrop};
+    use super::{circle_drop, copy_choice, space_key, CircleDrop};
+
+    #[test]
+    fn a_marked_mac_circle_is_looked_up_by_its_plain_slug() {
+        assert_eq!(space_key("m~garmin-nav"), "garmin-nav");
+        assert_eq!(space_key("circle-11"), "circle-11");
+    }
 
     #[test]
     fn a_drop_on_a_row_reorders_within_a_space_and_moves_across_spaces() {
