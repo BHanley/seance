@@ -2725,7 +2725,9 @@ impl SeanceApp {
                 ListItem::Circle(c, _) => seen.contains(&i) && self.chat_row_waits(c),
                 _ => false,
             }) || self.chat.selected.as_deref().is_some_and(|ws| {
-                self.chat_header_waits(ws) || self.chat_status_line(ws).is_some()
+                self.chat_header_waits(ws)
+                    || self.chat_status_line(ws).is_some()
+                    || !self.chat.threads.contains_key(ws)
             });
         self.chat.frames = chat_frames(
             crew,
@@ -3711,6 +3713,29 @@ impl SeanceApp {
                     .text_color(SeancePalette::text_faint())
                     .child(line.text())
                     .children((0..3u64).map(|i| div().child("●").opacity(blink_opacity(now, i)))),
+            );
+        }
+        if messages.is_none() {
+            // The thread has not arrived: Invoke's loading screen, a flickering
+            // flame over "Conjuring this chat…".
+            thread = thread.child(
+                div()
+                    .flex_none()
+                    .w_full()
+                    .py(px(72.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(12.))
+                    .text_sm()
+                    .text_color(SeancePalette::text_dim())
+                    .child(crate::torch::element(
+                        crate::torch::Torch::Idle,
+                        self.torch_frame,
+                        crate::torch::seed(&ws),
+                        3.0,
+                    ))
+                    .child("Conjuring this chat…"),
             );
         }
         if messages.is_some_and(<[Msg]>::is_empty) {
