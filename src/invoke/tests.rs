@@ -17,15 +17,13 @@ fn status_doc() -> Value {
 }
 
 #[test]
-fn only_the_standalone_mac_build_starts_invoke() {
-    // (macos, personal, remote, has runtime)
-    assert!(should_start(true, false, false, true));
-    // Brian's own Seance runs his Invoke elsewhere.
-    assert!(!should_start(true, true, false, true));
-    assert!(!should_start(true, false, true, true));
-    assert!(!should_start(false, false, false, true));
+fn only_the_macs_own_hub_starts_invoke() {
+    // (macos, remote, has runtime); `seance-personal` makes no difference.
+    assert!(should_start(true, false, true));
+    assert!(!should_start(true, true, true));
+    assert!(!should_start(false, false, true));
     // A build without the bundled runtime has nothing to start.
-    assert!(!should_start(true, false, false, false));
+    assert!(!should_start(true, false, false));
 }
 
 #[test]
