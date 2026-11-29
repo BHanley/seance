@@ -1535,6 +1535,18 @@ impl SeanceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Chat reading Invoke lists the XPS hub's circles as they are and this
+        // Mac's own as "m~name": banish acts on the hub the row lives on.
+        if self.view.mode == super::views::ViewMode::Chat && !crate::chat_local::is_local() {
+            match workspace.strip_prefix("m~") {
+                Some(own) => {
+                    let _ = self.client.kill_workspace(own);
+                }
+                None => banish_on_host(workspace),
+            }
+            cx.notify();
+            return;
+        }
         // Banishing the ACTIVE circle: select the neighbor below (above when
         // last) in sidebar order — not the daemon's arbitrary first-pane
         // fallback — so the human lands somewhere predictable.
@@ -1556,6 +1568,47 @@ impl SeanceApp {
         let _ = self.client.kill_workspace(workspace);
         cx.notify();
     }
+}
+
+/// Banish a circle on the saved remote host (the XPS hub): kill each of its
+/// panes over ssh; the last one takes the circle with it.
+fn banish_on_host(workspace: &str) {
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    let Some(host) = crate::launch::load().and_then(|p| p.host).filter(|h| ok(h)) else {
+        return;
+    };
+    let ws = workspace.to_string();
+    std::thread::spawn(move || {
+        let ssh = |args: &[&str]| {
+            std::process::Command::new("ssh")
+                .args([
+                    "-T",
+                    "-o",
+                    "BatchMode=yes",
+                    "-o",
+                    "ConnectTimeout=8",
+                    "--",
+                    &host,
+                ])
+                .args(args)
+                .output()
+        };
+        let Ok(out) = ssh(&["seance", "ctl", "list", "--all", "--json"]) else {
+            return;
+        };
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
+        for p in v["data"]["panes"].as_array().into_iter().flatten() {
+            if p["workspace"].as_str() == Some(ws.as_str()) {
+                if let Some(slug) = p["slug"].as_str().filter(|s| ok(s)) {
+                    let _ = ssh(&["seance", "ctl", "kill", slug]);
+                }
+            }
+        }
+    });
 }
 
 #[cfg(test)]
