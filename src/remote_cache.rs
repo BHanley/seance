@@ -87,6 +87,14 @@ impl RemoteCache {
         changed
     }
 
+    /// Adopt a value this client just wrote, so render sees it before the
+    /// next refresh tick. Non-blocking.
+    pub fn put(&self, path: &str, value: Option<String>) {
+        let mut map = self.map.lock().unwrap();
+        map.wanted.insert(path.to_string());
+        map.store(path, value);
+    }
+
     /// Blocking fetch of ONE path, stored + returned. Background only.
     pub fn fetch_now(&self, path: &str) -> Option<String> {
         let value = self.client.fs_read_string(path).ok().map(|(s, _)| s);

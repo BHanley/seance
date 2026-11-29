@@ -69,7 +69,8 @@ Messages go through the daemon's send-queue pump (every 500ms):
   question from paceline-desk (pane claude-21): … Answer it with seance ctl
   reply m-12` — while it is **idle or busy** (a busy Claude queues it behind
   its turn; it is never interrupted), not while a modal is up, never over a
-  human who is typing;
+  human who is typing. Which agent owns the pane (whoever last `send`-ed
+  into it) does not hold a message: messages neither drive nor claim it;
 - confirmed with the same judge `ctl send` uses; never re-pasted into a busy
   pane (that stacks copies);
 - a recipient that is not an agent session (plain shell) fails the message
