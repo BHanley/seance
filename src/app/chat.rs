@@ -32,7 +32,7 @@ use crate::theme::SeancePalette;
 use super::actions::{ActBanishSpace, ActDeleteSpace};
 use super::header::PlusAction;
 use super::lead_tasks::clock;
-use super::util::{now_ms, sidebar_press_no_select, tip, DraggedCircle};
+use super::util::{now_ms, sidebar_press_no_select, tip, tip_s, DraggedCircle};
 use super::views::ViewMode;
 use super::workspaces::banish_arm_live;
 use super::SeanceApp;
