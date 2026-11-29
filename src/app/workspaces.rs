@@ -1537,7 +1537,10 @@ impl SeanceApp {
     ) {
         // Chat reading Invoke lists the XPS hub's circles as they are and this
         // Mac's own as "m~name": banish acts on the hub the row lives on.
-        if self.view.mode == super::views::ViewMode::Chat && !crate::chat_local::is_local() {
+        if self.view.mode == super::views::ViewMode::Chat
+            && !crate::chat_local::is_local()
+            && crate::ACTIVE_TUNNEL.get().is_none()
+        {
             match workspace.strip_prefix("m~") {
                 Some(own) => {
                     let _ = self.client.kill_workspace(own);
