@@ -1558,6 +1558,7 @@ impl SeanceApp {
                 }
             }
             GuiEvent::View { view } => self.apply_view_event(&view, cx),
+            GuiEvent::SignedOut { machines } => self.signed_out_update(machines, cx),
             GuiEvent::HostWidgets { widgets } => {
                 // Daemon-side poller push: replace chip state wholesale.
                 if let Ok(snaps) =
