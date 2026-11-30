@@ -244,7 +244,7 @@ pub fn now_secs() -> i64 {
 }
 
 /// Run `cmd` and return its stdout, or None if it didn't finish in `limit`.
-fn capture(mut cmd: Command, limit: Duration) -> Option<String> {
+pub(crate) fn capture(mut cmd: Command, limit: Duration) -> Option<String> {
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

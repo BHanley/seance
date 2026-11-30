@@ -927,6 +927,8 @@ impl ClientState {
             GuiEvent::Theme { .. } => Applied::Nothing,
             // The phone has one layout; `ctl layout` is for desktop windows.
             GuiEvent::View { .. } => Applied::Nothing,
+            // The Mac app's corner card; the phone gets Invoke's Chat alert.
+            GuiEvent::SignedOut { .. } => Applied::Nothing,
         }
     }
 }

@@ -42,6 +42,11 @@ pub fn pick_port(prev: Option<u16>, is_free: impl Fn(u16) -> bool) -> Option<u16
         .find(|p| is_free(*p))
 }
 
+/// The port this daemon's Invoke listens on (0: not running).
+pub fn running_port() -> u16 {
+    RUNNING_PORT.load(Ordering::SeqCst)
+}
+
 fn port_is_free(port: u16) -> bool {
     std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
