@@ -654,6 +654,11 @@ pub enum GuiEvent {
     HostWidgets {
         widgets: serde_json::Value,
     },
+    /// Machines whose Claude is signed out (Mac hub's 30-minute check), on
+    /// attach and on every change. Empty: all signed in.
+    SignedOut {
+        machines: Vec<String>,
+    },
     Pong,
 }
 

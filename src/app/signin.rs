@@ -79,6 +79,10 @@ pub(super) struct Ui {
     /// "Later" was pressed; the next check shows it again.
     dismissed: bool,
     watching: bool,
+    /// Machines the hub found signed out (`GuiEvent::SignedOut`).
+    signed_out: Vec<String>,
+    /// Of those, the ones whose card got Later.
+    hidden: Vec<String>,
 }
 
 impl Ui {
@@ -173,6 +177,37 @@ pub(super) fn show_notice(
     flow_up: bool,
 ) -> bool {
     notice.is_some() && !dismissed && in_chat && !flow_up
+}
+
+/// The signed-out cards to show: each signed-out machine whose card hasn't
+/// been put away.
+pub(super) fn signed_out_cards(signed_out: &[String], hidden: &[String]) -> Vec<String> {
+    signed_out
+        .iter()
+        .filter(|m| !hidden.contains(m))
+        .cloned()
+        .collect()
+}
+
+/// A new list from the hub: a card put away stays away while its machine is
+/// still signed out, and comes back on that machine's next sign-out.
+pub(super) fn keep_hidden(hidden: &[String], signed_out: &[String]) -> Vec<String> {
+    hidden
+        .iter()
+        .filter(|m| signed_out.contains(m))
+        .cloned()
+        .collect()
+}
+
+/// What the Sign in pane runs for a machine. Neither starts with `claude`
+/// (that gets `--session-id`), and the Mac's goes through zsh's login shell,
+/// where `claude` is on the PATH.
+pub(super) fn sign_in_command(machine: &str) -> String {
+    if machine == "Mac" {
+        "/bin/zsh -lic 'claude auth login'".into()
+    } else {
+        format!("ssh -t {} claude auth login", machine.to_ascii_lowercase())
+    }
 }
 
 const SPIN: [&str; 4] = ["◜", "◝", "◞", "◟"];
@@ -496,7 +531,13 @@ impl SeanceApp {
     pub(super) fn render_signin(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
         let in_chat = self.view.mode == ViewMode::Chat;
         let Some(f) = &self.signin.flow else {
-            if !show_notice(self.signin.notice, self.signin.dismissed, in_chat, false) {
+            let cards = signed_out_cards(&self.signin.signed_out, &self.signin.hidden);
+            if !cards.is_empty() {
+                return Some(self.signed_out_cards(cards, cx));
+            }
+            // A signed-out Mac has its own card; "has expired" would repeat it.
+            let mac_out = self.signin.signed_out.iter().any(|m| m == "Mac");
+            if mac_out || !show_notice(self.signin.notice, self.signin.dismissed, in_chat, false) {
                 return None;
             }
             let notice = self.signin.notice?;
@@ -773,6 +814,126 @@ impl SeanceApp {
         self.signin_close(cx);
     }
 
+    /// The hub's signed-out list arrived (on attach and on every change).
+    pub(super) fn signed_out_update(&mut self, machines: Vec<String>, cx: &mut Context<Self>) {
+        self.signin.hidden = keep_hidden(&self.signin.hidden, &machines);
+        self.signin.signed_out = machines;
+        cx.notify();
+    }
+
+    /// Sign in for `machine`: a pane in the circle on screen runs the login
+    /// there. The card stays until a check finds it signed in. Chat shows no
+    /// plain panes, so it opens Classic for this once.
+    fn signed_out_sign_in(&mut self, machine: &str, cx: &mut Context<Self>) {
+        if self.view.mode == ViewMode::Chat {
+            self.switch_view(ViewMode::Classic, false, cx);
+        }
+        self.spawn_internal(
+            crate::pane::SpawnRequest {
+                name: format!("sign-in-{}", machine.to_ascii_lowercase()),
+                cwd: None,
+                command: Some(sign_in_command(machine)),
+                workspace: self.selected_workspace.clone(),
+                file: None,
+            },
+            cx,
+        );
+    }
+
+    /// One corner card per signed-out machine (sheet signed-out-banner, A).
+    fn signed_out_cards(&self, machines: Vec<String>, cx: &Context<Self>) -> gpui::AnyElement {
+        let button = |id: SharedString, label: &'static str, primary: bool| {
+            let b = div()
+                .id(id)
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .text_sm()
+                .cursor_pointer();
+            if primary {
+                b.bg(SeancePalette::flame())
+                    .text_color(SeancePalette::bg())
+                    .font_semibold()
+                    .hover(|s| s.bg(SeancePalette::flame_dim()))
+                    .child(label)
+            } else {
+                b.text_color(SeancePalette::text_dim())
+                    .hover(|s| s.bg(SeancePalette::border()))
+                    .child(label)
+            }
+        };
+        let card = |m: String| {
+            let later_m = m.clone();
+            let go_m = m.clone();
+            div()
+                .id(SharedString::from(format!("signed-out-{m}")))
+                .w(px(340.))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .rounded_lg()
+                .border_1()
+                .border_color(SeancePalette::flame_dim())
+                .bg(SeancePalette::bg_elevated())
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(div().size(px(7.)).rounded_full().bg(SeancePalette::flame()))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(SeancePalette::text())
+                                .child(format!("Claude on the {m} is signed out")),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(SeancePalette::text_dim())
+                        .child(format!(
+                            "Circles on the {m} can't run until you sign in again."
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            button(format!("signed-out-later-{m}").into(), "Later", false)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.signin.hidden.push(later_m.clone());
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            button(format!("signed-out-go-{m}").into(), "Sign in", true).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.signed_out_sign_in(&go_m, cx);
+                                }),
+                            ),
+                        ),
+                )
+        };
+        div()
+            .id("signed-out-cards")
+            .absolute()
+            .bottom_4()
+            .right_4()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .children(machines.into_iter().map(card))
+            .into_any_element()
+    }
+
     /// The corner card before the button is pressed (sheet G).
     fn relogin_offer(&self, notice: Notice, cx: &Context<Self>) -> gpui::AnyElement {
         let button = |id: &'static str, label: &'static str, primary: bool| {
@@ -920,6 +1081,27 @@ mod tests {
             step_for_poll(&Step::Install, Some(&signed), false, false),
             None
         );
+    }
+
+    #[test]
+    fn a_put_away_card_stays_away_until_the_next_sign_out() {
+        let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            signed_out_cards(&v(&["Mac", "XPS"]), &v(&["XPS"])),
+            v(&["Mac"])
+        );
+        // Still signed out: Later holds.
+        assert_eq!(keep_hidden(&v(&["XPS"]), &v(&["XPS"])), v(&["XPS"]));
+        // Signed in again drops it, so the next sign-out shows the card.
+        let hidden = keep_hidden(&v(&["XPS"]), &v(&[]));
+        assert!(hidden.is_empty());
+        assert_eq!(signed_out_cards(&v(&["XPS"]), &hidden), v(&["XPS"]));
+    }
+
+    #[test]
+    fn sign_in_runs_on_the_machine_it_names() {
+        assert_eq!(sign_in_command("Mac"), "/bin/zsh -lic 'claude auth login'");
+        assert_eq!(sign_in_command("XPS"), "ssh -t xps claude auth login");
     }
 
     #[test]

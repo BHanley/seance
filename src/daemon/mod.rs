@@ -12,6 +12,7 @@ use std::time::Duration;
 use anyhow::{bail, Context as _, Result};
 
 pub mod agentsessions;
+pub mod authwatch;
 pub mod fsbridge;
 pub mod modewatch;
 pub mod sleepsweep;
@@ -166,6 +167,8 @@ fn run_daemon_inner(args: Vec<String>) -> Result<()> {
     modewatch::start_mode_poller(Arc::clone(&engine));
     // Idle Claude panes stop holding RAM (terminal.conf `seance-auto-sleep-idle`).
     sleepsweep::start_sleep_sweeper(Arc::clone(&engine));
+    // Mac hub: spot a signed-out Claude on this Mac.
+    authwatch::start_auth_watch(Arc::clone(&engine));
     agentsessions::start_agent_session_watcher(Arc::clone(&engine));
     // `send --queue`: deliver queued tasks when their pane goes idle.
     {
@@ -472,6 +475,12 @@ fn serve_gui(
     // Fresh window gets the latest host widgets without waiting a poll tick.
     if let Some(widgets) = fsbridge::latest_host_widgets() {
         out.push_event(GuiEvent::HostWidgets { widgets });
+    }
+    let signed_out = authwatch::current();
+    if !signed_out.is_empty() {
+        out.push_event(GuiEvent::SignedOut {
+            machines: signed_out,
+        });
     }
 
     // Writer thread for push events.
