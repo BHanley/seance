@@ -864,11 +864,55 @@ impl Drop for PtySession {
             self.io_tx.send(IoMsg::Shutdown { kill_child: false });
             return;
         }
+        // No join: the I/O thread hangs up and reaps the child on its own.
+        // Sessions drop under the engine lock (kill, sleep), and a child that
+        // is slow to exit must not stall every other daemon caller.
         self.shutdown();
-        if let Some(handle) = self._io_thread.take() {
-            let _ = handle.join();
-        }
     }
+}
+
+/// Hang up the pane and reap its child, closing the master before waiting.
+///
+/// A shell exiting while its tty still has unread output can sit in state E
+/// until the master closes, so `wait` before the close can block forever.
+/// The tty's foreground group gets the signals too: a job a shell started
+/// (claude under zsh) runs in its own group. Still alive after the grace
+/// period means SIGKILL.
+fn hang_up_and_reap(master: File, child: &Mutex<Option<Child>>, child_pid: &Mutex<Option<u32>>) {
+    let pid = child_pid.lock().unwrap().map(|p| p as i32);
+    let fg = unsafe { libc::tcgetpgrp(master.as_raw_fd()) };
+    let groups: Vec<i32> = pid
+        .into_iter()
+        .chain((fg > 0).then_some(fg))
+        .filter(|g| *g > 1)
+        .collect();
+    let signal_all = |sig| {
+        for g in &groups {
+            unsafe {
+                libc::kill(-g, sig);
+            }
+        }
+    };
+    signal_all(libc::SIGHUP);
+    drop(master);
+    let mut ch = child.lock().unwrap().take();
+    let gone = |ch: &mut Option<Child>| match ch {
+        Some(c) => !matches!(c.try_wait(), Ok(None)),
+        // Adopted after an upgrade: not our child, so probe instead of reap.
+        None => pid.is_none_or(|p| unsafe { libc::kill(p, 0) } != 0),
+    };
+    for _ in 0..40 {
+        if gone(&mut ch) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    signal_all(libc::SIGKILL);
+    if let Some(mut c) = ch {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    *child_pid.lock().unwrap() = None;
 }
 
 fn io_loop(
@@ -930,22 +974,8 @@ fn io_loop(
                         // The pane's direct child is often a wrapper (codex is a
                         // node shim over a native binary); hang up its whole
                         // session's process group, not just the pid we spawned.
-                        if let Some(pid) = *child_pid.lock().unwrap() {
-                            unsafe {
-                                libc::kill(-(pid as i32), libc::SIGHUP);
-                            }
-                        }
-                        if let Some(mut ch) = child.lock().unwrap().take() {
-                            let _ = ch.kill();
-                            let _ = ch.wait();
-                        } else if let Some(pid) = child_pid.lock().unwrap().take() {
-                            unsafe {
-                                libc::kill(pid as i32, libc::SIGHUP);
-                            }
-                        }
                         *master_fd_slot.lock().unwrap() = None;
-                        // Drop closes master — intentional for kill path.
-                        drop(master);
+                        hang_up_and_reap(master, &child, &child_pid);
                         return;
                     }
                     // Handoff: move FD out of File without closing (into_raw_fd),
@@ -957,10 +987,8 @@ fn io_loop(
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    if let Some(mut ch) = child.lock().unwrap().take() {
-                        let _ = ch.kill();
-                        let _ = ch.wait();
-                    }
+                    *master_fd_slot.lock().unwrap() = None;
+                    hang_up_and_reap(master, &child, &child_pid);
                     return;
                 }
             }
@@ -1454,6 +1482,47 @@ mod tests {
             c[NamedColor::Foreground as usize].map(pack_rgb),
             Some(new.fg)
         );
+    }
+
+    /// Closing a pane froze the whole daemon: the session dropped under the
+    /// engine lock and waited on its shell, which sat in exit waiting for tty
+    /// output nobody read anymore (a job still writing, claude under zsh).
+    /// Dropping must return at once, and the job must still die.
+    #[test]
+    fn closing_a_pane_whose_job_keeps_writing_neither_blocks_nor_leaks() {
+        let (tx, _rx) = mpsc::channel();
+        let s = PtySession::spawn(
+            "stuck".into(),
+            SpawnConfig {
+                command: "sh -c 'trap \"\" HUP TERM; \
+                          (trap \"\" HUP TERM; while :; do printf %01000d 0; done) & wait'"
+                    .into(),
+                cwd: std::env::temp_dir(),
+                env: HashMap::new(),
+                cols: 40,
+                rows: 10,
+            },
+            tx,
+        )
+        .expect("spawn pty");
+        let pgid = s.child_pid().expect("child pid") as i32;
+        thread::sleep(Duration::from_millis(300));
+
+        let (done_tx, done_rx) = mpsc::channel();
+        thread::spawn(move || {
+            drop(s);
+            let _ = done_tx.send(());
+        });
+        assert!(
+            done_rx.recv_timeout(Duration::from_secs(1)).is_ok(),
+            "dropping the session blocked on its child"
+        );
+
+        let gone = (0..100).any(|_| {
+            thread::sleep(Duration::from_millis(50));
+            unsafe { libc::kill(-pgid, 0) != 0 }
+        });
+        assert!(gone, "the pane's process group outlived the close");
     }
 
     /// Seeding is a floor, never an assignment — a stale floor arriving after
