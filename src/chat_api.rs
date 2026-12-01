@@ -24,6 +24,97 @@ pub struct Circles {
     pub circles: Vec<CircleRow>,
     #[serde(default)]
     pub v: u64,
+    /// Brian's open PRs by the circle that made each; none (an older Invoke,
+    /// or `null` off his setup) shows no "PRs in flight" row.
+    #[serde(default)]
+    pub prs: Option<PrBoard>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct PrBoard {
+    #[serde(default)]
+    pub total: u32,
+    #[serde(default)]
+    pub bad: u32,
+    #[serde(default)]
+    pub groups: Vec<PrGroup>,
+}
+
+/// One circle's PRs; `ws` "alerts" holds the ones no circle logged.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct PrGroup {
+    pub ws: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub prs: Vec<Pr>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Pr {
+    #[serde(default)]
+    pub repo: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default)]
+    pub review: Option<String>,
+    #[serde(default)]
+    pub checks: Option<String>,
+}
+
+impl Pr {
+    /// The phone's dot: "bad", "good", "busy", or "" for no checks.
+    pub fn state(&self) -> &'static str {
+        match self.checks.as_deref() {
+            None | Some("") => "",
+            Some(c) if c.contains("FAILURE") || c.contains("ERROR") => "bad",
+            Some("SUCCESS") => "good",
+            Some(_) => "busy",
+        }
+    }
+
+    /// The line under the title, worded as the phone words it.
+    pub fn sub(&self) -> String {
+        let repo = self.repo.split('/').nth(1).unwrap_or("");
+        let review = if self.draft {
+            "draft"
+        } else {
+            match self.review.as_deref() {
+                Some("APPROVED") => "approved",
+                Some("CHANGES_REQUESTED") => "changes requested",
+                Some("REVIEW_REQUIRED") => "needs review",
+                _ => "",
+            }
+        };
+        let checks = match self.state() {
+            "bad" => "checks failing",
+            "good" => "checks passed",
+            "busy" => "checks running",
+            _ => "no checks",
+        };
+        [repo, review, checks]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+}
+
+/// A group's PRs as the phone orders them: failing, running, none, passed.
+pub fn by_pr_state(prs: &[Pr]) -> Vec<Pr> {
+    let rank = |p: &Pr| match p.state() {
+        "bad" => 0,
+        "busy" => 1,
+        "" => 2,
+        _ => 3,
+    };
+    let mut v = prs.to_vec();
+    v.sort_by_key(rank);
+    v
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -839,6 +930,25 @@ mod tests {
             serde_json::from_str(r#"{"image":"a.png","images":["a.png","b.png"]}"#).unwrap();
         assert_eq!(many.image_names(), ["a.png", "b.png"]);
         assert!(Msg::default().image_names().is_empty());
+    }
+
+    #[test]
+    fn prs_parse_present_null_or_missing() {
+        let c: Circles = serde_json::from_str(
+            r#"{"circles":[],"prs":{"total":2,"bad":1,"groups":[{"ws":"a","name":"A","prs":[
+            {"repo":"o/web","number":1,"title":"x","url":"u","draft":false,"review":"APPROVED","checks":"SUCCESS"},
+            {"repo":"o/app","number":2,"title":"y","url":"v","draft":true,"review":null,"checks":"FAILURE"}]}]}}"#,
+        )
+        .unwrap();
+        let b = c.prs.unwrap();
+        assert_eq!((b.total, b.bad, b.groups[0].ws.as_str()), (2, 1, "a"));
+        let sorted = by_pr_state(&b.groups[0].prs);
+        assert_eq!(sorted[0].title, "y");
+        assert_eq!(sorted[0].sub(), "app · draft · checks failing");
+        assert_eq!(sorted[1].sub(), "web · approved · checks passed");
+        let null: Circles = serde_json::from_str(r#"{"circles":[],"prs":null}"#).unwrap();
+        let missing: Circles = serde_json::from_str(r#"{"circles":[]}"#).unwrap();
+        assert!(null.prs.is_none() && missing.prs.is_none());
     }
 
     #[test]
