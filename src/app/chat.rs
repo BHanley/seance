@@ -3010,39 +3010,58 @@ impl SeanceApp {
             );
             for (i, pr) in chat_api::by_pr_state(&g.prs).into_iter().enumerate() {
                 let url = pr.url.clone();
-                col = col.child(
-                    div()
-                        .id(SharedString::from(format!("chat-pr-{}-{i}", g.ws)))
-                        .py_2()
-                        .px_1()
-                        .flex()
-                        .items_start()
-                        .gap_3()
-                        .cursor_pointer()
-                        .rounded_md()
-                        .hover(|s| s.bg(SeancePalette::surface()))
-                        .on_click(move |_, _, _| crate::sysopen::open_detached(&url))
-                        .child(div().pt(px(6.)).child(pr_dot(pr.state())))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(SeancePalette::text())
-                                        .child(pr.title.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(SeancePalette::text_faint())
-                                        .child(pr.sub()),
-                                ),
-                        ),
-                );
+                let row = div()
+                    .id(SharedString::from(format!("chat-pr-{}-{i}", g.ws)))
+                    .py_2()
+                    .px_1()
+                    .flex()
+                    .items_start()
+                    .gap_3()
+                    .cursor_pointer()
+                    .rounded_md()
+                    .hover(|s| s.bg(SeancePalette::surface()))
+                    .on_click(move |_, _, _| crate::sysopen::open_detached(&url))
+                    .child(div().pt(px(6.)).child(pr_dot(pr.state())))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(SeancePalette::text())
+                                    .child(pr.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(SeancePalette::text_faint())
+                                    .child(pr.sub()),
+                            ),
+                    );
+                if unknown {
+                    col = col.child(row);
+                    continue;
+                }
+                // Right-click: that circle's thread, the link typed in its
+                // composer and not sent (Brian's ask, 2026-12-01).
+                let (ws, url, weak) = (g.ws.clone(), pr.url.clone(), cx.weak_entity());
+                let item = format!("Open in {}", g.name);
+                col = col.child(row.context_menu(move |menu, _, _| {
+                    let (ws, url, weak) = (ws.clone(), url.clone(), weak.clone());
+                    menu.item(
+                        PopupMenuItem::new(item.clone()).on_click(move |_, window, cx| {
+                            let _ = weak.update(cx, |a, cx| {
+                                let held = a.chat.drafts.entry(ws.clone()).or_default();
+                                *held = with_draft(held, &url);
+                                a.chat_select(&ws, window, cx);
+                                cx.notify();
+                            });
+                        }),
+                    )
+                }));
             }
         }
         col.into_any_element()
