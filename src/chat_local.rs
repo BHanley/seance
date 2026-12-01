@@ -369,6 +369,7 @@ pub fn round(ask: LocalAsk) -> Result<LocalRound> {
     let mut circles = Circles {
         circles: rows,
         v: circles_sig,
+        prs: None,
     };
     let Some(ws) = ask.ws.clone() else {
         return Ok(LocalRound {

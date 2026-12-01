@@ -887,6 +887,10 @@ const VIDEO_SECS: u64 = 900;
 #[derive(Default)]
 pub(super) struct ChatState {
     circles: Vec<CircleRow>,
+    /// Brian's open PRs, when Invoke sends them: the "PRs in flight" row.
+    prs: Option<chat_api::PrBoard>,
+    /// The PR list shows where the thread would.
+    prs_open: bool,
     pub(super) selected: Option<String>,
     threads: HashMap<String, Thread>,
     progress: HashMap<String, Progress>,
@@ -996,6 +1000,7 @@ impl ChatState {
         self.selected = Some(ws.to_string());
         self.arrive();
         self.notice = None;
+        self.prs_open = false;
     }
 
     /// Newest message Invoke has given us for `ws`: a refresh asks only for
@@ -1461,6 +1466,18 @@ fn move_targets<'a>(
         .collect()
 }
 
+/// A PR's checks as the phone's dot: red failing, amber running, green
+/// passed, gray none.
+fn pr_dot(state: &str) -> gpui::Div {
+    let color = match state {
+        "bad" => SeancePalette::danger(),
+        "busy" => SeancePalette::flame(),
+        "good" => SeancePalette::success(),
+        _ => SeancePalette::text_faint(),
+    };
+    div().flex_none().size(px(8.)).rounded_full().bg(color)
+}
+
 fn list_label(text: String) -> gpui::Div {
     div()
         .px_3()
@@ -1741,6 +1758,8 @@ impl SeanceApp {
         if let Some(c) = round.circles {
             chat.v = c.v;
             chat.circles = c.circles;
+            chat.prs = c.prs.filter(|b| b.total > 0);
+            chat.prs_open &= chat.prs.is_some();
         }
         if chat.selected.is_none() {
             chat.stick = 3;
@@ -1909,6 +1928,7 @@ impl SeanceApp {
             self.chat.selected = Some(ws.to_string());
             self.tasks_popover = None;
         }
+        self.chat.prs_open = false;
         self.chat.reply = reply_after_select(self.chat.reply.take(), ws);
         // Opening a circle, or clicking the open one, shows its newest message.
         self.chat.arrive();
@@ -2835,7 +2855,10 @@ impl SeanceApp {
             .unwrap_or(f32::from(window.viewport_size().width) - LIST_W);
         // The marker's margins cancel the thread's gap (`gap_2`, half a rem).
         let marker = marker.map(|(at, below)| (at, below, f32::from(window.rem_size()) * 0.5));
-        let thread = self.render_chat_thread(thread_w, marker, cx);
+        let thread = match &self.chat.prs {
+            Some(b) if self.chat.prs_open => self.render_chat_prs(b, cx),
+            _ => self.render_chat_thread(thread_w, marker, cx),
+        };
         div()
             .id("chat")
             .flex_1()
@@ -2925,6 +2948,9 @@ impl SeanceApp {
             for h in hits {
                 col = col.child(self.chat_hit_row(h, cx));
             }
+        }
+        if let Some(b) = self.chat.prs.as_ref().filter(|_| self.chat.hits.is_none()) {
+            col = col.child(self.chat_prs_row(b, cx));
         }
         for item in items {
             col = col.child(match item {
@@ -3086,6 +3112,164 @@ impl SeanceApp {
             .into_any_element()
     }
 
+    /// "PRs in flight", pinned atop the list (Brian's ask, 2026-12-01),
+    /// worded as the phone's row.
+    fn chat_prs_row(&self, b: &chat_api::PrBoard, cx: &Context<Self>) -> AnyElement {
+        let n = b.groups.len();
+        let mut snip = format!("{n} {}", if n == 1 { "circle" } else { "circles" });
+        if b.bad > 0 {
+            snip.push_str(&format!(" · {} failing checks", b.bad));
+        }
+        let me = row_plate(crate::theme::active());
+        div()
+            .id("chat-prs-row")
+            .flex_none()
+            .px_3()
+            .py_2()
+            .flex()
+            .items_center()
+            .gap_3()
+            .cursor_pointer()
+            .relative()
+            .when(self.chat.prs_open, |d| {
+                d.bg(selected_row_bg(me)).children(selected_row_bar(me))
+            })
+            .hover(|s| s.bg(SeancePalette::surface()))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.chat.prs_open = true;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(28.))
+                    .text_xs()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(SeancePalette::text_dim())
+                    .child("PR"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_sm()
+                            .text_color(SeancePalette::text())
+                            .child("PRs in flight"),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .text_color(SeancePalette::text_faint())
+                            .child(snip),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .text_xs()
+                    .text_color(SeancePalette::text_dim())
+                    .when(b.bad > 0, |d| d.child(pr_dot("bad")))
+                    .child(b.total.to_string()),
+            )
+            .into_any_element()
+    }
+
+    /// The open PRs by circle, in the thread's place: a circle's name opens
+    /// its thread, a PR opens in the browser. No circle logged "alerts".
+    fn render_chat_prs(&self, b: &chat_api::PrBoard, cx: &Context<Self>) -> AnyElement {
+        let mut col = div()
+            .id("chat-prs")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            .p_4()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .pb_2()
+                    .text_lg()
+                    .text_color(SeancePalette::text())
+                    .child("PRs in flight"),
+            );
+        for g in &b.groups {
+            let unknown = g.ws == "alerts";
+            let ws = g.ws.clone();
+            let label = if unknown {
+                format!("{} (no circle logged it)", g.name)
+            } else {
+                format!("{} ›", g.name)
+            };
+            col = col.child(
+                div()
+                    .id(SharedString::from(format!("chat-prs-group-{}", g.ws)))
+                    .mt_3()
+                    .py_1()
+                    .border_t_1()
+                    .border_color(SeancePalette::border())
+                    .text_xs()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(SeancePalette::text_dim())
+                    .child(label.to_uppercase())
+                    .when(!unknown, |d| {
+                        d.cursor_pointer()
+                            .hover(|s| s.text_color(SeancePalette::text()))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.chat_select(&ws, window, cx);
+                                cx.notify();
+                            }))
+                    }),
+            );
+            for (i, pr) in chat_api::by_pr_state(&g.prs).into_iter().enumerate() {
+                let url = pr.url.clone();
+                col = col.child(
+                    div()
+                        .id(SharedString::from(format!("chat-pr-{}-{i}", g.ws)))
+                        .py_2()
+                        .px_1()
+                        .flex()
+                        .items_start()
+                        .gap_3()
+                        .cursor_pointer()
+                        .rounded_md()
+                        .hover(|s| s.bg(SeancePalette::surface()))
+                        .on_click(move |_, _, _| crate::sysopen::open_detached(&url))
+                        .child(div().pt(px(6.)).child(pr_dot(pr.state())))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(SeancePalette::text())
+                                        .child(pr.title.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(SeancePalette::text_faint())
+                                        .child(pr.sub()),
+                                ),
+                        ),
+                );
+            }
+        }
+        col.into_any_element()
+    }
+
     fn chat_circle_row(&self, c: &CircleRow, lifted: bool, cx: &Context<Self>) -> AnyElement {
         let targets = move_targets(
             self.subs_pref
@@ -3097,7 +3281,7 @@ impl SeanceApp {
         );
         let drag_slug = c.ws.clone();
         let drag_label = self.workspace_label(&c.ws);
-        let on = self.chat.selected.as_deref() == Some(c.ws.as_str());
+        let on = !self.chat.prs_open && self.chat.selected.as_deref() == Some(c.ws.as_str());
         let ws = c.ws.clone();
         let (menu_ws, weak) = (c.ws.clone(), cx.weak_entity());
         let armed = banish_arm_live(self.banish_armed.as_ref(), &c.ws, Instant::now());
