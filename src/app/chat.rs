@@ -234,6 +234,29 @@ pub(crate) fn reply_arrow(id: i64) -> gpui::Stateful<gpui::Div> {
         .child("↩")
 }
 
+/// A failed send's words, with what was typed since on the next line.
+fn after_failed(text: String, typed: &str) -> String {
+    if typed.is_empty() {
+        text
+    } else {
+        format!("{text}\n{typed}")
+    }
+}
+
+/// Park a circle's unsent text in its draft, ahead of anything already
+/// waiting there; blank text parks nothing.
+fn park_typed(drafts: &mut HashMap<String, String>, ws: String, typed: &str) {
+    if typed.trim().is_empty() {
+        return;
+    }
+    let held = drafts.entry(ws).or_default();
+    *held = if held.is_empty() {
+        typed.to_string()
+    } else {
+        with_draft(typed, held)
+    };
+}
+
 /// The composer's text with a draft from the sheet page after it: a space
 /// between them unless the text is empty or already ends in whitespace.
 fn with_draft(typed: &str, draft: &str) -> String {
@@ -924,12 +947,15 @@ pub(super) struct ChatState {
     /// Counts down from zero: ids for bubbles shown before Invoke has them.
     next_local: i64,
     /// Text of a send that failed, to put back in the composer.
-    restore: Option<String>,
+    restore: Option<(String, String)>,
     /// Focus the composer at the next frame (switching into Chat).
     pub(super) focus_input: bool,
     /// Drafts from the sheet page by circle, added to the composer once that
     /// circle shows.
     drafts: HashMap<String, String>,
+    /// The circle whose unsent text the composer holds: each circle keeps its
+    /// own (Brian's ask, 2026-12-01), parked in `drafts` while another shows.
+    composer_ws: Option<String>,
     /// Image name to its cached file, once fetched.
     images: HashMap<String, (PathBuf, u32, u32)>,
     /// Videos being fetched on a click, or that failed to be.
@@ -2502,7 +2528,7 @@ impl SeanceApp {
                     }
                     app.chat.error = Some(format!("not sent: {e}"));
                     if typed && !text.is_empty() {
-                        app.chat.restore = Some(text);
+                        app.chat.restore = Some((thread_ws.clone(), text));
                     }
                 }
                 cx.notify();
@@ -2690,15 +2716,29 @@ impl SeanceApp {
         // Set again as the header's creature is painted, if it still is.
         self.chat.creature_at.set(None);
         if let Some(input) = self.chat.input.clone() {
-            if let Some(text) = self.chat.restore.take() {
-                // Whatever was typed since stays, after the failed text.
-                let typed = input.read(cx).value().trim().to_string();
-                let text = if typed.is_empty() {
-                    text
+            // Another circle is open: what was typed stays with the one left.
+            if self.chat.composer_ws != self.chat.selected {
+                let typed = input.read(cx).value().to_string();
+                if let Some(left) = self.chat.composer_ws.take() {
+                    park_typed(&mut self.chat.drafts, left, &typed);
+                }
+                if !typed.is_empty() {
+                    input.update(cx, |i, cx| i.set_value("", window, cx));
+                }
+                self.chat.composer_ws = self.chat.selected.clone();
+            }
+            if let Some((ws, text)) = self.chat.restore.take() {
+                // Whatever was typed since stays, after the failed text, in
+                // the box of the circle it was sent from.
+                if self.chat.selected.as_ref() == Some(&ws) {
+                    let typed = input.read(cx).value().trim().to_string();
+                    input.update(cx, |i, cx| {
+                        i.set_value(after_failed(text, &typed), window, cx)
+                    });
                 } else {
-                    format!("{text}\n{typed}")
-                };
-                input.update(cx, |i, cx| i.set_value(text, window, cx));
+                    let held = self.chat.drafts.remove(&ws).unwrap_or_default();
+                    self.chat.drafts.insert(ws, after_failed(text, held.trim()));
+                }
             }
             let draft = self
                 .chat
@@ -4856,6 +4896,19 @@ impl SeanceApp {
 #[cfg(test)]
 mod tests {
     use super::{circle_drop, copy_choice, space_key, CircleDrop};
+
+    #[test]
+    fn each_circle_keeps_its_own_unsent_text() {
+        let mut d = HashMap::new();
+        park_typed(&mut d, "a".into(), "half a thought");
+        park_typed(&mut d, "b".into(), "   ");
+        assert_eq!(d.get("a").map(String::as_str), Some("half a thought"));
+        assert!(!d.contains_key("b"));
+        // A sheet draft already waiting stays, after the typed text.
+        d.insert("c".into(), "from the sheet".into());
+        park_typed(&mut d, "c".into(), "mine");
+        assert_eq!(d["c"], "mine from the sheet");
+    }
 
     #[test]
     fn a_marked_mac_circle_is_looked_up_by_its_plain_slug() {
