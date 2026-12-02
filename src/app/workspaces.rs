@@ -1535,17 +1535,25 @@ impl SeanceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Chat reading Invoke lists the XPS hub's circles as they are and this
-        // Mac's own as "m~name": banish acts on the hub the row lives on.
+        // Chat lists the other hub's circles beside this one's, either one
+        // marked "m~" depending on whose Invoke it reads: banish acts on the
+        // hub the circle lives on, this one when it has it, else the host.
         if self.view.mode == super::views::ViewMode::Chat
             && !crate::chat_local::is_local()
             && crate::ACTIVE_TUNNEL.get().is_none()
         {
-            match workspace.strip_prefix("m~") {
-                Some(own) => {
-                    let _ = self.client.kill_workspace(own);
+            match banish_where(workspace, self.chat_m_other()) {
+                Some((false, slug)) => {
+                    let _ = self.client.kill_workspace(slug);
                 }
-                None => banish_on_host(workspace),
+                Some((true, slug)) => {
+                    if crate::launch::load().and_then(|p| p.host).is_none() {
+                        self.chat_say("No other hub is saved to banish it on.");
+                    } else {
+                        banish_on_host(slug);
+                    }
+                }
+                None => self.chat_say("Can't tell which hub this circle is on; banish it there."),
             }
             cx.notify();
             return;
@@ -1570,6 +1578,16 @@ impl SeanceApp {
         }
         let _ = self.client.kill_workspace(workspace);
         cx.notify();
+    }
+}
+
+/// A Chat row's circle and whether it is on the other hub (the host), by
+/// the `m~` mark and whose circles it marks; `None` when that is unknown.
+fn banish_where(ws: &str, m_other: Option<bool>) -> Option<(bool, &str)> {
+    let other = m_other?;
+    match ws.strip_prefix("m~") {
+        Some(slug) => Some((other, slug)),
+        None => Some((!other, ws)),
     }
 }
 
@@ -1618,6 +1636,24 @@ fn banish_on_host(workspace: &str) {
 mod tests {
     use super::*;
     use seance_core::util::recency_rank;
+
+    #[test]
+    fn banish_acts_on_the_hub_the_row_is_from() {
+        // Chat on this hub's Invoke: m~ rows are the other hub's.
+        assert_eq!(
+            banish_where("circle-11", Some(true)),
+            Some((false, "circle-11"))
+        );
+        assert_eq!(
+            banish_where("m~circle-11", Some(true)),
+            Some((true, "circle-11"))
+        );
+        // Chat on the other hub's Invoke: m~ rows are this hub's.
+        assert_eq!(banish_where("m~main", Some(false)), Some((false, "main")));
+        assert_eq!(banish_where("main", Some(false)), Some((true, "main")));
+        // Can't tell: nothing is banished.
+        assert_eq!(banish_where("main", None), None);
+    }
 
     /// Drive the history the way the app does: every selection change is
     /// folded in by the render-time observer, including the ones our own
