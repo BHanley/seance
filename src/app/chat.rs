@@ -3373,14 +3373,14 @@ impl SeanceApp {
                 this.chat.prs_open = true;
                 cx.notify();
             }))
+            // The creatures' slot and pixel size.
             .child(
                 div()
                     .flex_none()
-                    .w(px(28.))
-                    .text_xs()
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(SeancePalette::text_dim())
-                    .child("PR"),
+                    .w(px(30.))
+                    .flex()
+                    .justify_center()
+                    .child(super::sprite::render_pr_icon(2.)),
             )
             .child(
                 div()
