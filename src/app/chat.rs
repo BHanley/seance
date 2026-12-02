@@ -1630,20 +1630,18 @@ fn bubble_menu(
                 .unwrap_or_default();
             circles
                 .into_iter()
-                // Message ids are per hub, and Invoke hands an `m~` circle's
-                // calls to the other one: forward stays on the hub it's from.
-                .filter(|c| {
-                    c.ws != from
-                        && !is_alerts(&c.ws)
-                        && c.ws.starts_with("m~") == from.starts_with("m~")
-                })
+                // Every circle on either hub: `from` lets Invoke find the
+                // message on the hub it's in.
+                .filter(|c| c.ws != from && !is_alerts(&c.ws))
                 .fold(menu, |menu, c| {
                     let (weak, to, name) = (weak.clone(), c.ws.clone(), c.name.clone());
+                    let from = from.clone();
                     menu.item(PopupMenuItem::new(c.name).on_click(move |_, window, cx| {
                         let (to, name, win) = (to.clone(), name.clone(), window.window_handle());
+                        let from = from.clone();
                         let _ = weak.update(cx, |a, cx| {
                             a.chat_call(
-                                move || chat_api::forward(id, &to),
+                                move || chat_api::forward(id, &from, &to),
                                 move |_, cx| toast(win, cx, format!("Forwarded to {name}")),
                                 cx,
                             )
@@ -2839,6 +2837,17 @@ impl SeanceApp {
         )
     }
 
+    /// The open circle when it is the other hub's, in Chat: its task list
+    /// comes from Invoke and is kept under the circle's name, since its lead
+    /// isn't a pane here.
+    pub(super) fn chat_remote_selected(&self) -> Option<String> {
+        self.chat.selected.clone().filter(|ws| {
+            self.view.mode == ViewMode::Chat
+                && remote_circle(ws, self.chat.m_other)
+                && !is_alerts(ws)
+        })
+    }
+
     /// Whose circles the `m~` rows are (see [`m_mark_is_other_hub`]).
     pub(super) fn chat_m_other(&self) -> Option<bool> {
         self.chat.m_other
@@ -3763,7 +3772,13 @@ impl SeanceApp {
             .filter(|p| p.busy)
             .and_then(|p| p.doing.clone())
             .unwrap_or_default();
-        let lead = self.stage_lead(&ws);
+        let lead = if remote_circle(&ws, self.chat.m_other) {
+            // The other hub's lead isn't a pane here: its task list is kept
+            // under the circle (see `chat_remote_selected`).
+            Some(ws.clone())
+        } else {
+            self.stage_lead(&ws)
+        };
         // The lead's wall torch, when the skin has torches.
         let torch = lead
             .as_deref()
@@ -3775,8 +3790,7 @@ impl SeanceApp {
             .and_then(|l| self.lead_tasks.get(l))
             .map_or(0, |d| d.open_count());
         let read_only = is_alerts(&ws);
-        // The other hub's circle has no lead pane here: no tasks chip, no
-        // terminal to show.
+        // The other hub's circle has no pane here: no terminal to show.
         let remote = remote_circle(&ws, self.chat.m_other);
         // The wall's decorative torches, where they clear the header's text.
         let wall = if crate::skin::torches() {
@@ -3828,7 +3842,7 @@ impl SeanceApp {
             );
         let tasks_open = lead.as_deref().is_some_and(|l| self.tasks_popover_open(l));
         let chip_lead = lead.clone();
-        header = header.when(!read_only && !remote, |header| {
+        header = header.when(!read_only, |header| {
             header.child(
                 carve::plate(
                     div().id("chat-todo"),
