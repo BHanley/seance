@@ -1537,7 +1537,7 @@ impl SeanceApp {
     ) {
         // Chat lists the other hub's circles beside this one's, either one
         // marked "m~" depending on whose Invoke it reads: banish acts on the
-        // hub the circle lives on, this one when it has it, else the host.
+        // hub the circle lives on, refusing when that can't be told.
         if self.view.mode == super::views::ViewMode::Chat
             && !crate::chat_local::is_local()
             && crate::ACTIVE_TUNNEL.get().is_none()
