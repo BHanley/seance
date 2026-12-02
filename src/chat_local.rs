@@ -370,6 +370,7 @@ pub fn round(ask: LocalAsk) -> Result<LocalRound> {
         circles: rows,
         v: circles_sig,
         prs: None,
+        spaces: Vec::new(),
     };
     let Some(ws) = ask.ws.clone() else {
         return Ok(LocalRound {

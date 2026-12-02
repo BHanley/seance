@@ -107,6 +107,106 @@ struct ThreadWindow {
     start: usize,
 }
 
+/// A Mac circle as the hub's Invoke lists it carries an `m~` mark; the spaces
+/// are saved under the plain slug, so look them up by that.
+fn space_key(ws: &str) -> &str {
+    ws.strip_prefix("m~").unwrap_or(ws)
+}
+
+/// Either hub's Alerts: read-only, and never a lead's.
+fn is_alerts(ws: &str) -> bool {
+    space_key(ws) == ALERTS_WS
+}
+
+/// Whose circles the `m~` rows are, from the Invoke Chat reads: `Some(true)`
+/// when they are the other hub's (this hub's Invoke bridging that one in),
+/// `Some(false)` when they are this hub's (the other hub's Invoke), `None`
+/// when the list can't tell. Settled by which side this hub's circles are
+/// on, so two hubs sharing a slug (`circle-11`) can't flip a row.
+fn m_mark_is_other_hub<'a>(rows: impl Iterator<Item = &'a str>, local: &[String]) -> Option<bool> {
+    let (mut plain, mut marked, mut any_marked) = (0, 0, false);
+    for ws in rows.filter(|ws| !is_alerts(ws)) {
+        let ours = local.iter().any(|l| l == space_key(ws));
+        if ws.starts_with("m~") {
+            any_marked = true;
+            marked += usize::from(ours);
+        } else {
+            plain += usize::from(ours);
+        }
+    }
+    // Only on clear evidence: the winning side holds at least half of this
+    // hub's circles. A list missing them (that Invoke's own ctl failing for
+    // a moment) answers None, never the other way round.
+    let enough = |n: usize| n > 0 && n * 2 >= local.len();
+    if !any_marked {
+        return enough(plain).then_some(true);
+    }
+    match plain.cmp(&marked) {
+        std::cmp::Ordering::Greater if enough(plain) => Some(true),
+        std::cmp::Ordering::Less if enough(marked) => Some(false),
+        _ => None,
+    }
+}
+
+/// The other hub's circle: its space, banish and message ids live there, so
+/// its actions go through Invoke. Unknown which hub is which: none is.
+fn remote_circle(ws: &str, m_other: Option<bool>) -> bool {
+    m_other.is_some_and(|other| ws.starts_with("m~") == other)
+}
+
+/// The space a row is listed under: the other hub's circle where Invoke files
+/// it (when that space is here too), anything else by this hub's rail.
+fn row_space(
+    ws: &str,
+    m_other: Option<bool>,
+    spaces: &seance_core::spaces::Spaces,
+    invoke: &[chat_api::SpaceGroup],
+) -> String {
+    if remote_circle(ws, m_other) {
+        let id = invoke
+            .iter()
+            .find(|g| g.circles.iter().any(|c| c == ws))
+            .map(|g| g.id.as_str());
+        if let Some(id) = id.filter(|id| spaces.get(id).is_some()) {
+            return id.to_string();
+        }
+    }
+    spaces.space_of(space_key(ws)).to_string()
+}
+
+/// How long a move of the other hub's circle holds its place here while
+/// Invoke's list catches up: past the request's own 25 s, plus Invoke's 4 s
+/// read of that hub.
+const MOVE_HOLD: Duration = Duration::from_secs(30);
+
+/// Invoke's spaces with the moves still in flight laid over them, so a moved
+/// row stays where it was dropped. A move drops out once Invoke agrees, or
+/// after [`MOVE_HOLD`].
+fn file_moves(
+    groups: &mut Vec<chat_api::SpaceGroup>,
+    moves: &mut Vec<(String, String, Instant)>,
+    now: Instant,
+) {
+    moves.retain(|(ws, space, at)| {
+        let agreed = groups
+            .iter()
+            .any(|g| &g.id == space && g.circles.contains(ws));
+        !agreed && now.duration_since(*at) < MOVE_HOLD
+    });
+    for (ws, space, _) in moves.iter() {
+        for g in groups.iter_mut() {
+            g.circles.retain(|c| c != ws);
+        }
+        match groups.iter_mut().find(|g| &g.id == space) {
+            Some(g) => g.circles.push(ws.clone()),
+            None => groups.push(chat_api::SpaceGroup {
+                id: space.clone(),
+                circles: vec![ws.clone()],
+            }),
+        }
+    }
+}
+
 impl ThreadWindow {
     /// The newest `shown` of `len` messages, never fewer than [`THREAD_WINDOW`].
     fn new(len: usize, shown: usize) -> Self {
@@ -175,7 +275,7 @@ impl ReplyDraft {
 /// Brian's and the lead's messages can be replied to once Invoke has them;
 /// system notes and the read-only alerts circle cannot.
 fn can_reply(ws: &str, m: &Msg) -> bool {
-    m.id > 0 && ws != ALERTS_WS && (m.from == "me" || m.from == "lead")
+    m.id > 0 && !is_alerts(ws) && (m.from == "me" || m.from == "lead")
 }
 
 /// What a Reply sets, from the menu or the arrow alike: nothing for a
@@ -822,6 +922,15 @@ pub(super) struct ChatState {
     circles: Vec<CircleRow>,
     /// Brian's open PRs, when Invoke sends them: the "PRs in flight" row.
     prs: Option<chat_api::PrBoard>,
+    /// Invoke's spaces as it sent them, and with `moves` laid over: where
+    /// the other hub's circles are filed.
+    invoke_spaces: Vec<chat_api::SpaceGroup>,
+    spaces: Vec<chat_api::SpaceGroup>,
+    /// See [`m_mark_is_other_hub`].
+    m_other: Option<bool>,
+    /// The other hub's circles moved here and not yet in Invoke's list:
+    /// (ws, space, when).
+    moves: Vec<(String, String, Instant)>,
     /// The PR list shows where the thread would.
     prs_open: bool,
     pub(super) selected: Option<String>,
@@ -931,6 +1040,12 @@ pub(super) struct ChatState {
 }
 
 impl ChatState {
+    /// Invoke's spaces with the moves still waiting laid over them.
+    fn lay_moves(&mut self) {
+        self.spaces = self.invoke_spaces.clone();
+        file_moves(&mut self.spaces, &mut self.moves, Instant::now());
+    }
+
     /// A circle just made in Chat is the one open, whatever was open before.
     pub(super) fn open_new_circle(&mut self, ws: &str) {
         self.selected = Some(ws.to_string());
@@ -1186,7 +1301,7 @@ fn active_circles(circles: &[CircleRow], now: u64) -> Vec<CircleRow> {
     let mut active: Vec<CircleRow> = circles
         .iter()
         .filter(|c| {
-            c.ws != ALERTS_WS
+            !is_alerts(&c.ws)
                 && (c.unread > 0
                     || c.last
                         .as_ref()
@@ -1551,7 +1666,13 @@ fn bubble_menu(
                 .unwrap_or_default();
             circles
                 .into_iter()
-                .filter(|c| c.ws != from && c.ws != ALERTS_WS)
+                // Message ids are per hub, and Invoke hands an `m~` circle's
+                // calls to the other one: forward stays on the hub it's from.
+                .filter(|c| {
+                    c.ws != from
+                        && !is_alerts(&c.ws)
+                        && c.ws.starts_with("m~") == from.starts_with("m~")
+                })
                 .fold(menu, |menu, c| {
                     let (weak, to, name) = (weak.clone(), c.ws.clone(), c.name.clone());
                     menu.item(PopupMenuItem::new(c.name).on_click(move |_, window, cx| {
@@ -1570,22 +1691,22 @@ fn bubble_menu(
             (false, "Remind me"),
             (true, "Have the lead pick this up later"),
         ] {
-            if lead && ws == ALERTS_WS {
+            if lead && is_alerts(ws) {
                 continue;
             }
-            let weak = app.clone();
+            let (weak, at_ws) = (app.clone(), ws.to_string());
             menu = menu.submenu(title, window, cx, move |menu, _, _| {
                 let times = remind_times(now_ms());
                 REMIND_CHOICES
                     .iter()
                     .zip(times)
                     .fold(menu, |menu, ((shown, said), at)| {
-                        let weak = weak.clone();
+                        let (weak, at_ws) = (weak.clone(), at_ws.clone());
                         menu.item(PopupMenuItem::new(*shown).on_click(move |_, window, cx| {
-                            let win = window.window_handle();
+                            let (win, at_ws) = (window.window_handle(), at_ws.clone());
                             let _ = weak.update(cx, |a, cx| {
                                 a.chat_call(
-                                    move || chat_api::remind(id, at, lead, said),
+                                    move || chat_api::remind(&at_ws, id, at, lead, said),
                                     move |_, cx| {
                                         let who = if lead {
                                             "The lead will pick it up"
@@ -1689,12 +1810,16 @@ impl SeanceApp {
         if round.quiet && round.error.is_none() && self.chat.error.is_none() {
             return;
         }
+        let mine = self.workspaces();
         let chat = &mut self.chat;
         chat.error = round.error;
         if let Some(c) = round.circles {
             chat.v = c.v;
             chat.circles = c.circles;
+            chat.m_other = m_mark_is_other_hub(chat.circles.iter().map(|c| c.ws.as_str()), &mine);
             chat.prs = c.prs.filter(|b| b.total > 0);
+            chat.invoke_spaces = c.spaces;
+            chat.lay_moves();
             chat.prs_open &= chat.prs.is_some();
         }
         if chat.selected.is_none() {
@@ -1893,7 +2018,7 @@ impl SeanceApp {
         let Some(ws) = self.chat.selected.clone() else {
             return;
         };
-        if self.view.mode != ViewMode::Chat || ws == ALERTS_WS || chat_local::is_local() {
+        if self.view.mode != ViewMode::Chat || is_alerts(&ws) || chat_local::is_local() {
             return;
         }
         cx.spawn(async move |this, cx| {
@@ -2139,7 +2264,7 @@ impl SeanceApp {
         let Some(ws) = self.chat.selected.clone() else {
             return;
         };
-        if self.compact_locked(&ws) || ws == ALERTS_WS {
+        if self.compact_locked(&ws) || is_alerts(&ws) {
             return;
         }
         self.chat.compact_at = Some((ws.clone(), Instant::now()));
@@ -2327,7 +2452,7 @@ impl SeanceApp {
             return;
         };
         let text = input.read(cx).value().trim().to_string();
-        if ws == ALERTS_WS || text.is_empty() {
+        if is_alerts(&ws) || text.is_empty() {
             return;
         }
         input.update(cx, |i, cx| i.set_value("", window, cx));
@@ -2455,7 +2580,7 @@ impl SeanceApp {
         let Some(ws) = self.chat.selected.clone() else {
             return;
         };
-        if ws == ALERTS_WS || self.chat.tapped.contains_key(&answers) {
+        if is_alerts(&ws) || self.chat.tapped.contains_key(&answers) {
             return;
         }
         self.chat.tapped.insert(answers, choice.clone());
@@ -2822,11 +2947,88 @@ impl SeanceApp {
 
     /// Circles in the sidebar's order: grouped by space, as Classic lists them.
     fn chat_circles_in_order(&self) -> Vec<CircleRow> {
-        let local = self.subs_pref.spaces.all_circles(&self.workspaces());
-        let at = |ws: &str| local.iter().position(|l| l == ws).unwrap_or(usize::MAX);
+        let mine = self.workspaces();
+        let local = self.subs_pref.spaces.all_circles(&mine);
+        let spaces = &self.subs_pref.spaces;
+        let at = |ws: &str| {
+            let key = space_key(ws);
+            let space = row_space(ws, self.chat.m_other, spaces, &self.chat.spaces);
+            (
+                spaces.list.iter().position(|s| s.id == space),
+                local.iter().position(|l| l == key).unwrap_or(usize::MAX),
+            )
+        };
         let mut rows = self.chat.circles.clone();
         rows.sort_by_key(|c| at(&c.ws));
         rows
+    }
+
+    fn chat_row_space(&self, ws: &str) -> String {
+        row_space(
+            ws,
+            self.chat.m_other,
+            &self.subs_pref.spaces,
+            &self.chat.spaces,
+        )
+    }
+
+    /// Whose circles the `m~` rows are (see [`m_mark_is_other_hub`]).
+    pub(super) fn chat_m_other(&self) -> Option<bool> {
+        self.chat.m_other
+    }
+
+    pub(super) fn chat_say(&mut self, text: &str) {
+        self.chat.notice = Some(text.to_string());
+    }
+
+    /// A row dropped on or sent to a space: the other hub's circle goes
+    /// through Invoke (filed here at once, Invoke's next list confirms it),
+    /// this hub's by its own rail as before.
+    fn chat_move_to_space(&mut self, ws: &str, space: &str, cx: &mut Context<Self>) {
+        if !remote_circle(ws, self.chat.m_other) {
+            self.move_circle_to_space(space_key(ws), space);
+            return;
+        }
+        if self.chat_row_space(ws) == space || is_alerts(ws) {
+            return;
+        }
+        self.chat.moves.retain(|(w, ..)| w != ws);
+        self.chat
+            .moves
+            .push((ws.to_string(), space.to_string(), Instant::now()));
+        self.chat.lay_moves();
+        self.chat.notice = None;
+        let (ws, space) = (ws.to_string(), space.to_string());
+        cx.spawn(async move |this, cx| {
+            let job = (ws.clone(), space.clone());
+            let done = cx
+                .background_executor()
+                .spawn(async move { chat_api::arrange(&job.0, &job.1) })
+                .await;
+            let Some(this) = this.upgrade() else { return };
+            this.update(cx, |app: &mut SeanceApp, cx| {
+                let this_move = |w: &String, s: &String| *w == ws && *s == space;
+                match done {
+                    // Landed: the hold runs from now, while Invoke's list of
+                    // that hub catches up.
+                    Ok(()) => app
+                        .chat
+                        .moves
+                        .iter_mut()
+                        .filter(|(w, s, _)| this_move(w, s))
+                        .for_each(|m| m.2 = Instant::now()),
+                    // Refused: the row goes back where Invoke has it.
+                    Err(e) => {
+                        app.chat.moves.retain(|(w, s, _)| !this_move(w, s));
+                        app.chat.lay_moves();
+                        app.chat.notice = Some(e.to_string());
+                    }
+                }
+                app.chat_refresh(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// The circle list's children in order: none while search results stand
@@ -2843,12 +3045,13 @@ impl SeanceApp {
             items.push(ListItem::Label("ACTIVE".to_string()));
             items.extend(active.iter().cloned().map(|c| ListItem::Circle(c, true)));
         }
+        let space_of = |ws: &str| row_space(ws, self.chat.m_other, spaces, &self.chat.spaces);
         let mut space = String::new();
         for c in self.chat_circles_in_order() {
             if active.iter().any(|a| a.ws == c.ws) {
                 continue;
             }
-            let id = spaces.space_of(&c.ws).to_string();
+            let id = space_of(&c.ws);
             if id != space {
                 if let Some(s) = spaces.list.iter().find(|s| s.id == id) {
                     items.push(ListItem::Space {
@@ -2865,7 +3068,7 @@ impl SeanceApp {
         let shown: std::collections::HashSet<String> = self
             .chat_circles_in_order()
             .iter()
-            .map(|c| spaces.space_of(&c.ws).to_string())
+            .map(|c| space_of(&c.ws))
             .collect();
         let names = spaces.list.iter().map(|s| (s.id.as_str(), s.name.as_str()));
         items.extend(
@@ -3016,7 +3219,7 @@ impl SeanceApp {
                 style.bg(SeancePalette::flame_dim().opacity(0.35))
             })
             .on_drop(cx.listener(move |this, drag: &DraggedCircle, _, cx| {
-                this.move_circle_to_space(&drag.slug, &id);
+                this.chat_move_to_space(&drag.slug, &id, cx);
                 cx.notify();
             }))
             .context_menu(move |menu, _, _| {
@@ -3241,10 +3444,10 @@ impl SeanceApp {
                 .list
                 .iter()
                 .map(|s| (s.id.as_str(), s.name.as_str())),
-            self.subs_pref.spaces.space_of(&c.ws),
+            &self.chat_row_space(&c.ws),
         );
         let drag_slug = c.ws.clone();
-        let drag_label = self.workspace_label(&c.ws);
+        let drag_label = c.name.clone();
         let on = !self.chat.prs_open && self.chat.selected.as_deref() == Some(c.ws.as_str());
         let ws = c.ws.clone();
         let (menu_ws, weak) = (c.ws.clone(), cx.weak_entity());
@@ -3282,12 +3485,11 @@ impl SeanceApp {
             })
             .drag_over::<DraggedCircle>(|style, _, _, _| style.bg(SeancePalette::violet_dim()))
             .on_drop(cx.listener(move |this, drag: &DraggedCircle, _, cx| {
-                let spaces = &this.subs_pref.spaces;
-                let target = spaces.space_of(&drop_ws).to_string();
-                match circle_drop(spaces.space_of(&drag.slug), &target, lifted) {
+                let target = this.chat_row_space(&drop_ws);
+                match circle_drop(&this.chat_row_space(&drag.slug), &target, lifted) {
                     CircleDrop::Nothing => return,
                     CircleDrop::Reorder => {}
-                    CircleDrop::MoveThenReorder => this.move_circle_to_space(&drag.slug, &target),
+                    CircleDrop::MoveThenReorder => this.chat_move_to_space(&drag.slug, &target, cx),
                 }
                 this.reorder_circle(&drag.slug, &drop_ws);
                 cx.notify();
@@ -3306,7 +3508,7 @@ impl SeanceApp {
                         sub.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
                             let (ws, id) = (ws.clone(), id.clone());
                             let _ = weak.update(cx, |a, cx| {
-                                a.move_circle_to_space(&ws, &id);
+                                a.chat_move_to_space(&ws, &id, cx);
                                 cx.notify();
                             });
                         }))
@@ -3712,7 +3914,10 @@ impl SeanceApp {
             .as_ref()
             .and_then(|l| self.lead_tasks.get(l))
             .map_or(0, |d| d.open_count());
-        let read_only = ws == ALERTS_WS;
+        let read_only = is_alerts(&ws);
+        // The other hub's circle has no lead pane here: no tasks chip, no
+        // terminal to show.
+        let remote = remote_circle(&ws, self.chat.m_other);
         // The wall's decorative torches, where they clear the header's text.
         let wall = if crate::skin::torches() {
             let crew = self.chat.threads.get(&ws).map_or(0, |t| t.crew.len());
@@ -3763,7 +3968,7 @@ impl SeanceApp {
             );
         let tasks_open = lead.as_deref().is_some_and(|l| self.tasks_popover_open(l));
         let chip_lead = lead.clone();
-        header = header.when(!read_only && !chat_local::is_local(), |header| {
+        header = header.when(!read_only && !remote && !chat_local::is_local(), |header| {
             header.child(
                 carve::plate(
                     div().id("chat-todo"),
@@ -3857,7 +4062,7 @@ impl SeanceApp {
             .on_click(cx.listener(|this, _, _, cx| this.afk_toggle(cx)))
             .child(label)
         }));
-        header = header.when(!read_only, |header| {
+        header = header.when(!read_only && !remote, |header| {
             header.child(
                 carve::plate(
                     div().id("chat-terminal"),
@@ -4795,6 +5000,101 @@ mod tests {
         for none in ["", "   ", "\n"] {
             assert_eq!(copy_choice(none, whole), ("Copy text", whole.to_string()));
         }
+    }
+
+    #[test]
+    fn a_moved_row_holds_its_place_until_invoke_agrees() {
+        let g = |id: &str, ws: &[&str]| chat_api::SpaceGroup {
+            id: id.into(),
+            circles: ws.iter().map(|w| w.to_string()).collect(),
+        };
+        let t0 = Instant::now();
+        let mut moves = vec![("m~vigil".to_string(), "personal".to_string(), t0)];
+        // Invoke still lists the old place: the move wins, and a space it
+        // hasn't listed yet is made.
+        let mut groups = vec![g("general", &["m~vigil", "m~x"])];
+        file_moves(&mut groups, &mut moves, t0);
+        assert_eq!(
+            groups,
+            [g("general", &["m~x"]), g("personal", &["m~vigil"])]
+        );
+        assert_eq!(moves.len(), 1);
+        // Invoke agrees: the move is done.
+        let mut groups = vec![g("general", &[]), g("personal", &["m~vigil"])];
+        file_moves(&mut groups, &mut moves, t0);
+        assert!(moves.is_empty());
+        // Never confirmed: Invoke's answer stands after the hold.
+        let mut moves = vec![("m~vigil".to_string(), "personal".to_string(), t0)];
+        let mut groups = vec![g("general", &["m~vigil"])];
+        file_moves(&mut groups, &mut moves, t0 + MOVE_HOLD);
+        assert_eq!(groups, [g("general", &["m~vigil"])]);
+        assert!(moves.is_empty());
+    }
+
+    #[test]
+    fn the_other_hubs_circle_is_filed_and_moved_by_invoke() {
+        let local: Vec<String> = ["main", "garmin-nav", "circle-11"].map(String::from).into();
+        // This hub's Invoke: plain rows are ours, m~ the other hub's, even
+        // where both hubs mint the same slug.
+        let mac = [
+            "main",
+            "garmin-nav",
+            "alerts",
+            "m~vigil",
+            "m~circle-11",
+            "m~alerts",
+        ];
+        let other = m_mark_is_other_hub(mac.into_iter(), &local);
+        assert_eq!(other, Some(true));
+        assert!(remote_circle("m~circle-11", other));
+        assert!(!remote_circle("main", other));
+        // The other hub's Invoke: m~ rows are ours, plain ones are its.
+        let xps = ["vigil", "circle-11", "m~main", "m~garmin-nav"];
+        let other = m_mark_is_other_hub(xps.into_iter(), &local);
+        assert_eq!(other, Some(false));
+        assert!(remote_circle("circle-11", other));
+        assert!(!remote_circle("m~main", other));
+        // No bridge: all ours. A list that can't tell: none treated as remote.
+        let mac_only = ["main", "garmin-nav", "vigil"];
+        assert_eq!(
+            m_mark_is_other_hub(mac_only.into_iter(), &local),
+            Some(true)
+        );
+        // This hub's circles missing from its own Invoke's list: no guess,
+        // though a shared slug sits on the m~ side.
+        let gone = ["alerts", "m~vigil", "m~circle-11"];
+        assert_eq!(m_mark_is_other_hub(gone.into_iter(), &local), None);
+        // Another hub's Invoke with no bridge yet: not ours either.
+        let theirs = ["vigil", "circle-11"];
+        assert_eq!(m_mark_is_other_hub(theirs.into_iter(), &local), None);
+        let even = m_mark_is_other_hub(["main", "m~garmin-nav"].into_iter(), &local);
+        assert_eq!(even, None);
+        assert!(!remote_circle("m~vigil", even));
+        let other = Some(true);
+        let mut spaces = seance_core::spaces::Spaces::default();
+        let circles: Vec<(String, String)> = local.iter().map(|c| (c.clone(), c.clone())).collect();
+        spaces.reconcile(&circles, None);
+        let inbox = spaces.default_id().to_string();
+        let home = spaces.create("Personal");
+        let group = |id: &str, ws: &str| chat_api::SpaceGroup {
+            id: id.into(),
+            circles: vec![ws.into()],
+        };
+        // Filed where Invoke says, not by this hub's rail.
+        let invoke = [group(&home, "m~vigil")];
+        assert_eq!(row_space("m~vigil", other, &spaces, &invoke), home);
+        // A space this hub lacks, or no word from Invoke: the default.
+        let invoke = [group("m~elsewhere", "m~vigil")];
+        assert_eq!(row_space("m~vigil", other, &spaces, &invoke), inbox);
+        assert_eq!(row_space("m~vigil", other, &spaces, &[]), inbox);
+        // This hub's own circle (Chat on the other Invoke) keeps its rail
+        // space whatever Invoke lists.
+        assert!(spaces.move_circle("garmin-nav", &home));
+        let invoke = [group(&inbox, "m~garmin-nav")];
+        assert_eq!(
+            row_space("m~garmin-nav", Some(false), &spaces, &invoke),
+            home
+        );
     }
 
     #[test]

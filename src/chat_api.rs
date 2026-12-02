@@ -28,6 +28,18 @@ pub struct Circles {
     /// or `null` off his setup) shows no "PRs in flight" row.
     #[serde(default)]
     pub prs: Option<PrBoard>,
+    /// Invoke's spaces with their circles: where the other hub's circles
+    /// (the `m~` rows) sit, since this hub's rail doesn't hold them.
+    #[serde(default)]
+    pub spaces: Vec<SpaceGroup>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct SpaceGroup {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub circles: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -671,15 +683,25 @@ pub fn forward(id: i64, ws: &str) -> Result<()> {
 
 /// Remind Brian of a message at `at` (unix ms), or, with `lead`, have the
 /// circle's lead pick it up then. `label` is how the time was worded.
-pub fn remind(id: i64, at: u64, lead: bool, label: &str) -> Result<()> {
+/// `ws` is the message's circle, so Invoke hands the other hub's on to it.
+pub fn remind(ws: &str, id: i64, at: u64, lead: bool, label: &str) -> Result<()> {
     post(
         "/api/remind",
-        serde_json::json!({ "id": id, "at": at, "lead": lead, "label": label }),
+        serde_json::json!({ "ws": ws, "id": id, "at": at, "lead": lead, "label": label }),
     )
 }
 
 pub fn unread(ws: &str) -> Result<()> {
     post("/api/unread", serde_json::json!({ "ws": ws }))
+}
+
+/// Move a circle to a space through Invoke: the way for the other hub's
+/// circles, which Invoke moves on that hub.
+/// Longer than Invoke's own 20 s wait on that hub, so a slow move that lands
+/// isn't reported as failed.
+pub fn arrange(ws: &str, space: &str) -> Result<()> {
+    let body = serde_json::json!({ "move": { "ws": ws, "space": space } });
+    curl("/api/arrange", 25, Some(&body)).map(|_| ())
 }
 
 fn post(path: &str, body: serde_json::Value) -> Result<()> {
