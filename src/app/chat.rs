@@ -3373,14 +3373,15 @@ impl SeanceApp {
                 this.chat.prs_open = true;
                 cx.notify();
             }))
-            // The creatures' slot and pixel size.
+            // The creatures' slot; 1.5 pt cells (three device pixels on a 2x
+            // screen) keep it crisp a size down from theirs.
             .child(
                 div()
                     .flex_none()
                     .w(px(30.))
                     .flex()
                     .justify_center()
-                    .child(super::sprite::render_pr_icon(2.)),
+                    .child(super::sprite::render_pr_icon(1.5)),
             )
             .child(
                 div()
