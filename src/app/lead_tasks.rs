@@ -306,8 +306,16 @@ impl SeanceApp {
                 if app.tasks_popover.is_some() && !app.tasks_popover_valid() {
                     app.close_tasks_popover(cx);
                 }
-                let ws = app.selected_workspace.clone()?;
-                let lead = app.stage_lead(&ws)?;
+                // The other hub's circle open in Chat: its list, by its name.
+                let remote = app.chat_remote_selected();
+                let (ws, lead) = match remote.clone() {
+                    Some(ws) => (ws.clone(), ws),
+                    None => {
+                        let ws = app.selected_workspace.clone()?;
+                        let lead = app.stage_lead(&ws)?;
+                        (ws, lead)
+                    }
+                };
                 let skip_invoke = !crate::term_config::personal()
                     || app
                         .invoke_tasks_off
@@ -322,9 +330,10 @@ impl SeanceApp {
                     skip_invoke,
                     skip_daemon,
                     app.lead_tasks_gen,
+                    remote.is_some(),
                 ))
             });
-            let Some((lead, ws, client, skip_invoke, skip_daemon, gen)) = ask else {
+            let Some((lead, ws, client, skip_invoke, skip_daemon, gen, remote)) = ask else {
                 continue;
             };
             // Invoke's list first (names, handed-off work, as on the phone);
@@ -334,6 +343,10 @@ impl SeanceApp {
                 .spawn({
                     let lead = lead.clone();
                     async move {
+                        // This daemon doesn't have it: Invoke's list or none.
+                        if remote {
+                            return (chat_api::tasks(&ws).map(LeadTasks::from_invoke), true);
+                        }
                         if !skip_invoke {
                             // No lead: Invoke cannot match this circle's, so its
                             // list says nothing; the daemon's does.
@@ -363,6 +376,11 @@ impl SeanceApp {
                     // One tunnel blip is not that: it takes a run of timeouts
                     // to stop asking for a while. (An older daemon also says so
                     // outright, see `GuiEvent::Error` in mod.rs.)
+                    // The other hub not answering says nothing of this one's
+                    // Invoke or daemon.
+                    if remote {
+                        continue;
+                    }
                     this.update(cx, |app: &mut SeanceApp, _| {
                         if !skip_invoke {
                             app.invoke_tasks_off = Some(Instant::now());
@@ -467,11 +485,12 @@ impl SeanceApp {
         matches!(
             self.view.mode,
             super::views::ViewMode::Classic | super::views::ViewMode::Chat
-        ) && self
+        ) && (self
             .panes
             .iter()
             .find(|p| p.slug == pop.slug)
             .is_some_and(|p| self.stage_lead(&p.workspace).as_deref() == Some(pop.slug.as_str()))
+            || self.chat_remote_selected().as_deref() == Some(pop.slug.as_str()))
     }
 
     /// The floating card: raised, with its own scroll, over a backdrop that
@@ -539,11 +558,13 @@ impl SeanceApp {
     ) -> AnyElement {
         let now = now_ms();
         // The circle Invoke knows this lead by: where resume and close go.
+        // The other hub's list is kept under its circle's name.
         let ws = self
             .panes
             .iter()
             .find(|p| p.slug == slug)
-            .map(|p| p.workspace.clone());
+            .map(|p| p.workspace.clone())
+            .or_else(|| self.chat_remote_selected().filter(|ws| ws == slug));
         let label = |text: &str| {
             div()
                 .mt_1()

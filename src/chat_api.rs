@@ -698,8 +698,13 @@ pub fn panes(ws: &str) -> Result<Vec<PaneRow>> {
     Ok(get::<Panes>(&format!("/api/panes?ws={}", enc(ws)), REQUEST_SECS)?.panes)
 }
 
-pub fn forward(id: i64, ws: &str) -> Result<()> {
-    post("/api/forward", serde_json::json!({ "id": id, "ws": ws }))
+/// `from` is the thread the message is in, as listed: with it Invoke
+/// forwards across hubs too.
+pub fn forward(id: i64, from: &str, ws: &str) -> Result<()> {
+    post(
+        "/api/forward",
+        serde_json::json!({ "id": id, "from": from, "ws": ws }),
+    )
 }
 
 /// Remind Brian of a message at `at` (unix ms), or, with `lead`, have the
