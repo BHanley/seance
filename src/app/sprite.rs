@@ -259,6 +259,42 @@ pub(super) fn render_move(
         .into_any_element()
 }
 
+/// The "PRs in flight" row's mark: a scroll on feathered wings (Brian's
+/// pick, sheet prs-icon-scroll). `#` flame, `d` dark amber, `l` parchment.
+const PR_ICON: [&str; 11] = [
+    ".....######.....",
+    "#.l..#dddd#..l.#",
+    "#l#..llllll..#l#",
+    "#l##.lddddl.##l#",
+    "##l##llllll##l##",
+    ".#l#.ldddll.#l#.",
+    "..##.llllll.##..",
+    "...#.lddddl.#...",
+    ".....llllll.....",
+    ".....######.....",
+    ".....#dddd#.....",
+];
+
+/// [`PR_ICON`] as `cell`-point squares, drawn like the creatures.
+pub(super) fn render_pr_icon(cell: f32) -> AnyElement {
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .children(PR_ICON.iter().map(|row| {
+            div().flex().children(row.chars().map(|c| {
+                let d = div().flex_none().size(px(cell));
+                match c {
+                    '#' => d.bg(rgb(0xe8a23a)),
+                    'd' => d.bg(rgb(0xa8661c)),
+                    'l' => d.bg(rgb(0xf4dca6)),
+                    _ => d,
+                }
+            }))
+        }))
+        .into_any_element()
+}
+
 /// A circle waiting on background work (Brian's pick, as in Invoke): the
 /// creature stands still, a candle glow pulses under its feet over
 /// [`EMBER_MS`], and three dim dots above its head fill in one by one (one, two, three), a step
