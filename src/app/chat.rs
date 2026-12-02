@@ -4255,12 +4255,15 @@ impl SeanceApp {
         }
         let stamp = if m.ts > 0 { clock(m.ts) } else { String::new() };
         if system {
+            // Capped at the column so a long alert wraps instead of running
+            // past both edges.
             return div()
+                .w_full()
                 .flex()
                 .justify_center()
                 .text_xs()
                 .text_color(SeancePalette::text_faint())
-                .child(body)
+                .child(body.min_w_0().max_w(relative(1.)))
                 .into_any_element();
         }
         let (fill, words) = bubble_fill(
