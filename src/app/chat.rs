@@ -2458,6 +2458,19 @@ impl SeanceApp {
         self.chat_post_reply(ws, text, None, true, reply, cx);
     }
 
+    /// Cmd+L: the composer takes the keyboard with the caret after the last character.
+    pub(super) fn chat_focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = self.chat.input.clone() else {
+            return;
+        };
+        input.update(cx, |i, cx| {
+            let end = i.text().offset_to_position(i.text().len());
+            i.set_cursor_position(end, window, cx);
+        });
+        let focus = input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    }
+
     /// Reply to a message: the quote bar shows over the composer, which
     /// takes the focus.
     fn chat_reply_to(&mut self, draft: ReplyDraft, cx: &mut Context<Self>) {

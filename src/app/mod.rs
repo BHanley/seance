@@ -2059,6 +2059,18 @@ impl SeanceApp {
             return;
         }
 
+        // Cmd+L (ctrl+L off the mac) in Chat puts the caret in the composer, at the end.
+        if self.view.mode == views::ViewMode::Chat
+            && chord_mod
+            && !ks.modifiers.shift
+            && !ks.modifiers.alt
+            && key == "l"
+        {
+            self.chat_focus_composer(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+
         // Ctrl+PageUp/Down — cycle workspaces; Ctrl+Shift+Page — cycle panes.
         // Accept pageup/pagedown (GPUI) and common aliases, plus the mac's
         // cmd+arrow stand-in. Both cycles resolve before the chord table below,
