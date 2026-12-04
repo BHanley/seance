@@ -775,6 +775,52 @@ pub(super) fn render_pane(
                         })
                         .into_any_element(),
                 })
+                .when(has_terminal && !is_flipped, |d| {
+                    d.child(
+                        div()
+                            .id(SharedString::from(format!("prompt-chip-{slug}")))
+                            .relative()
+                            .flex_none()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_md()
+                            .text_xs()
+                            .whitespace_nowrap()
+                            .bg(SeancePalette::bg())
+                            .text_color(if is_active {
+                                SeancePalette::text()
+                            } else {
+                                SeancePalette::text_faint()
+                            })
+                            .hover(|s| {
+                                s.bg(SeancePalette::border())
+                                    .text_color(SeancePalette::flame())
+                            })
+                            .cursor_pointer()
+                            .on_click(cx.listener({
+                                let slug = slug.clone();
+                                move |this, _, _, cx| {
+                                    this.toggle_prompt_menu(&slug, cx);
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .tooltip(tip("send a saved prompt to this pane"))
+                            .child(
+                                gpui::canvas(
+                                    {
+                                        let key = super::prompt_menu::chip_key(&slug);
+                                        move |bounds, _, _| {
+                                            super::menus::store_chip_bounds(&key, bounds)
+                                        }
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .size_full(),
+                            )
+                            .child("prompts ▾"),
+                    )
+                })
                 .children(status.map(|st| {
                     div()
                         .flex_none()
@@ -1237,10 +1283,7 @@ pub(super) fn render_help() -> gpui::AnyElement {
         .child(section("terminal focus"))
         .child(row("ctrl+shift+c / v", "copy selection / paste (macOS: cmd+c / cmd+v)"))
         .child(row("shift+pgup/pgdn", "scrollback"))
-        .child(row(
-            "ctrl+click (macOS: cmd+click)",
-            "open OSC-8 / URL on screen",
-        ))
+        .child(row("ctrl/cmd+click", "open OSC-8 / URL on screen"))
         .child(row("middle-click", "paste PRIMARY selection (mouse-drag select fills it)"))
         .child(row("mouse drag", "select text (copies on release)"))
         .child(row("wheel", "scroll scrollback"))

@@ -106,13 +106,13 @@ fn chip_bounds_map() -> &'static Mutex<HashMap<String, Bounds<Pixels>>> {
     M.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn store_chip_bounds(id: &str, b: Bounds<Pixels>) {
+pub(super) fn store_chip_bounds(id: &str, b: Bounds<Pixels>) {
     if let Ok(mut g) = chip_bounds_map().lock() {
         g.insert(id.to_string(), b);
     }
 }
 
-fn load_chip_bounds(id: &str) -> Option<Bounds<Pixels>> {
+pub(super) fn load_chip_bounds(id: &str) -> Option<Bounds<Pixels>> {
     chip_bounds_map()
         .lock()
         .ok()

@@ -498,13 +498,25 @@ fn curl(path: &str, secs: u64, post: Option<&serde_json::Value>) -> Result<Vec<u
 fn outcome(out: std::process::Output) -> Result<Vec<u8>> {
     if !out.status.success() {
         if let Some(said) = refusal(&out.stdout) {
-            return Err(anyhow!("{said}"));
+            return Err(anyhow::Error::new(Refused(said)));
         }
         let err = String::from_utf8_lossy(&out.stderr);
         return Err(anyhow!("{}", err.trim()));
     }
     Ok(out.stdout)
 }
+
+/// Invoke answered and said no (as opposed to not answering).
+#[derive(Debug)]
+pub struct Refused(pub String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
 
 /// What Invoke said when it refused a request: its `{"error": ...}` text.
 fn refusal(body: &[u8]) -> Option<String> {
@@ -546,6 +558,15 @@ pub fn poll(v: u64, wait: u64) -> Result<u64> {
 /// Send a note to the circle's lead; with `reply`, as a reply to that message.
 pub fn send(ws: &str, text: &str, reply: Option<i64>) -> Result<()> {
     curl("/api/send", REQUEST_SECS, Some(&send_body(ws, text, reply))).map(|_| ())
+}
+
+/// The New circle dialog's first message: Invoke holds it until the circle's
+/// Claude is at its prompt. It refuses (400) until the hub lists a pane in
+/// the circle, so the caller retries.
+pub fn send_when_ready(ws: &str, text: &str) -> Result<()> {
+    let mut body = send_body(ws, text, None);
+    body["when_ready"] = true.into();
+    curl("/api/send", REQUEST_SECS, Some(&body)).map(|_| ())
 }
 
 /// The body of a send. Without a reply it is exactly `{ws, text}`.

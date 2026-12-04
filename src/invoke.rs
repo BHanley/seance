@@ -9,8 +9,8 @@
 //! Invoke's own code is not in this repository: the release build copies it
 //! into the app bundle from a directory the builder names.
 //!
-//! Brian's own Seance (`seance-personal = true`) never starts it: he runs his
-//! own Invoke elsewhere.
+//! A personal Seance (`seance-personal = true`) starts it too: the Invoke it
+//! reads for Chat can bridge to this one's circles.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -27,10 +27,10 @@ pub const HTTPS_PORT: u16 = 8443;
 /// The port the running Invoke listens on (0: not running).
 static RUNNING_PORT: AtomicU16 = AtomicU16::new(0);
 
-/// Does this daemon start Invoke? Only the standalone Mac build: macOS, not
-/// Brian's own setup, not a thin client, and a bundled runtime to run.
-pub fn should_start(macos: bool, personal: bool, remote: bool, has_runtime: bool) -> bool {
-    macos && !personal && !remote && has_runtime
+/// Does this daemon start Invoke? The Mac's own hub: macOS, not a thin
+/// client, and a bundled runtime to run.
+pub fn should_start(macos: bool, remote: bool, has_runtime: bool) -> bool {
+    macos && !remote && has_runtime
 }
 
 /// The port to listen on: the last one used if it is free (a phone link that
@@ -618,7 +618,6 @@ pub fn start_supervisor() {
     let has_runtime = runtime_dir().is_some_and(|d| has_runtime(&d));
     if !should_start(
         cfg!(target_os = "macos"),
-        crate::term_config::personal(),
         crate::ACTIVE_TUNNEL.get().is_some(),
         has_runtime,
     ) {

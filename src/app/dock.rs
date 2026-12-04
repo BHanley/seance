@@ -46,6 +46,18 @@ impl SeanceApp {
     }
 
     pub(super) fn toggle_chat_files(&mut self, ws: &str, cx: &mut Context<Self>) {
+        // Nothing docked but files minimized: bring them to the panel.
+        if self.docked_count(ws) == 0 {
+            let shelved = self.shelved_files_in(ws);
+            if !shelved.is_empty() {
+                self.subs_pref.files_hidden.remove(ws);
+                for slug in shelved {
+                    self.dock_pane(&slug, true, cx);
+                }
+                cx.notify();
+                return;
+            }
+        }
         if !self.subs_pref.files_hidden.remove(ws) {
             self.subs_pref.files_hidden.insert(ws.to_string());
         }
@@ -53,9 +65,27 @@ impl SeanceApp {
         cx.notify();
     }
 
-    /// The label for Chat's files button, None when the circle has no files.
+    /// File panes of a circle that were minimized to the shelf: not in the
+    /// grid, not docked. Minimizing a file undocks it, and Chat has no shelf, so
+    /// without these the files button vanished with the last docked file.
+    fn shelved_files_in(&self, ws: &str) -> Vec<String> {
+        self.panes
+            .iter()
+            .filter(|p| {
+                p.workspace == ws
+                    && !p.tiled
+                    && p.popped.is_none()
+                    && matches!(p.body, PaneBody::File { .. })
+                    && !self.subs_pref.docked.contains(&p.slug)
+            })
+            .map(|p| p.slug.clone())
+            .collect()
+    }
+
+    /// The label for Chat's files button, None when the circle has no files
+    /// (docked, or minimized and waiting on the shelf).
     pub(super) fn chat_files_chip(&self, ws: &str) -> Option<String> {
-        let n = self.docked_count(ws);
+        let n = self.docked_count(ws) + self.shelved_files_in(ws).len();
         files_chip_shown(n).then(|| format!("files {n}"))
     }
 

@@ -42,10 +42,12 @@ pub(crate) mod kit_ui;
 mod layout;
 mod lead_tasks;
 mod menus;
+mod new_circle;
 mod pads;
 mod palette;
 mod panels;
 mod phone;
+mod prompt_menu;
 mod quicklaunch;
 mod redraw;
 #[cfg(test)]
@@ -385,6 +387,9 @@ pub struct SeanceApp {
     host_menus_checked: Option<std::time::Instant>,
     /// The one open menu dropdown, if any.
     host_menu: Option<menus::HostMenuOpen>,
+    /// A pane header's prompt dropdown, and its fill-in / editor modal.
+    prompt_menu: Option<prompt_menu::PromptMenuOpen>,
+    prompt_dialog: Option<prompt_menu::PromptDialog>,
     /// Monotonic open counter — stale list results check it and drop out.
     host_menu_token: u64,
     /// The mark's popover: census of the GUI windows attached to this daemon.
@@ -395,6 +400,8 @@ pub struct SeanceApp {
     gui_menu_scrolled: std::cell::Cell<bool>,
     /// Where the "+" menu (New circle / New space) was opened; None when closed.
     new_menu: Option<gpui::Point<gpui::Pixels>>,
+    /// The New circle dialog (see `new_circle`).
+    new_circle: new_circle::NewCircleUi,
     /// Render-safe cache of daemon-side files (pad sidecars, phone binds,
     /// prompt library) — refreshed by a ~2s background loop.
     remote_cache: Arc<crate::remote_cache::RemoteCache>,
@@ -638,11 +645,14 @@ impl SeanceApp {
             host_menus_mtime: None,
             host_menus_checked: None,
             host_menu: None,
+            prompt_menu: None,
+            prompt_dialog: None,
             host_menu_token: 0,
             gui_menu_open: false,
             gui_menu_scroll: gpui::ScrollHandle::new(),
             gui_menu_scrolled: std::cell::Cell::new(false),
             new_menu: None,
+            new_circle: Default::default(),
             remote_cache,
             daemon_error: None,
             render_probe: RenderProbe::default(),
@@ -1876,6 +1886,12 @@ impl SeanceApp {
         let ks = &event.keystroke;
         let key = ks.key.as_str();
 
+        // ---- the New circle dialog: Esc, and P or W on its first step ----
+        if self.new_circle_key(key, ks.modifiers, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+
         // ---- palette is open: own all keys until dismissed ----
         if !matches!(self.palette, PaletteMode::Closed) {
             if key == "escape" {
@@ -1977,7 +1993,11 @@ impl SeanceApp {
                 cx.stop_propagation();
                 return;
             }
-            if self.close_host_menu(cx) {
+            if self.close_host_menu(cx) || self.close_prompt_menu(cx) {
+                cx.stop_propagation();
+                return;
+            }
+            if self.close_prompt_dialog(window, cx) {
                 cx.stop_propagation();
                 return;
             }
@@ -2456,6 +2476,7 @@ impl SeanceApp {
             if new_circle.as_ref() == Some(slug) && !crate::claude_check::starts_claude_here() {
                 let n = self.session_counter + 1;
                 let command = crate::term_config::get().seance_new_circle_command.clone();
+                let command = self.new_circle.first_pane_command(command);
                 self.spawn_internal(
                     SpawnRequest {
                         name: format!("term-{n}"),
@@ -3230,6 +3251,7 @@ impl Render for SeanceApp {
             && !self.notes_editor_focused(window, cx)
             && !self.chat_input_focused(window, cx)
             && self.quicklaunch_editor.is_none()
+            && self.prompt_dialog.is_none()
         {
             self.ensure_keyboard_focus(window, cx);
         }
@@ -3537,6 +3559,8 @@ impl Render for SeanceApp {
             // Below the (deferred) menu dropdown, above everything else — the
             // click-away catcher for an open host menu.
             .children(self.render_host_menu_scrim(window, cx))
+            .children(self.render_prompt_menu(window, cx))
+            .children(self.render_prompt_dialog(cx))
             .children(self.render_palette(cx))
             .children(self.render_quicklaunch_editor(cx))
             .children(self.render_signin(cx))
@@ -3547,6 +3571,7 @@ impl Render for SeanceApp {
             .children(self.render_tasks_popover(window, cx))
             .children(self.render_kit(window, cx))
             .children(self.render_new_menu(cx))
+            .children(self.render_new_circle(cx))
             .children(match &self.drawer {
                 // The Wall fills the window, as the overview always did.
                 _ if walled => None,

@@ -446,12 +446,14 @@ fn soft_ink(ink: u32, bg: u32) -> u32 {
 
 /// A bubble's time without a recolor. On a skin, `faint` sinks into the
 /// bubble (about 1.1:1 on Castle's blue-gray), so Brian's takes the text color
-/// and the lead's `dim`.
+/// and the lead's `dim`. Brian's bubble is violet on every scheme, and `faint`
+/// sinks into that too (Candlelit's is about 1.1:1), so it takes the text color
+/// skinned or not.
 fn plain_stamp(me: bool, skinned: bool, text: Hsla, dim: Hsla, faint: Hsla) -> Hsla {
     match (skinned, me) {
-        (true, true) => text,
+        (_, true) => text,
         (true, false) => dim,
-        (false, _) => faint,
+        (false, false) => faint,
     }
 }
 
@@ -733,6 +735,88 @@ fn status_line(latest_mine: Option<&str>, working: bool, waiting: bool) -> Optio
     } else {
         None
     }
+}
+
+/// The width one row of answer pills fills, in points.
+const PILL_ROW_W: f32 = 560.;
+
+/// Invoke's loading flame, drawn the way its page draws it: an orange teardrop
+/// with a pale core, 30 by 40 points, the whole flame swaying (1.3 s) and the
+/// core stretching (0.95 s) about their bottoms.
+fn invoke_flame(now: u64) -> impl IntoElement {
+    use gpui::{canvas, point, rgb, PathBuilder};
+    // Keyframes (at, scale x, scale y, skew degrees) of Invoke's `flicker`.
+    const FLICKER: [(f32, f32, f32, f32); 6] = [
+        (0.0, 1.0, 1.0, 0.0),
+        (0.2, 0.86, 1.2, 5.0),
+        (0.45, 1.06, 0.9, -4.0),
+        (0.7, 0.92, 1.14, 6.0),
+        (0.85, 1.03, 0.96, -2.0),
+        (1.0, 1.0, 1.0, 0.0),
+    ];
+    let t = (now % 1300) as f32 / 1300.;
+    let (mut sx, mut sy, mut sk) = (1., 1., 0.);
+    for w in FLICKER.windows(2) {
+        let ((a, ax, ay, ak), (b, bx, by, bk)) = (w[0], w[1]);
+        if t >= a && t <= b {
+            let f = (t - a) / (b - a);
+            (sx, sy, sk) = (ax + (bx - ax) * f, ay + (by - ay) * f, ak + (bk - ak) * f);
+            break;
+        }
+    }
+    // The core: scale(1, 1) to (.75, 1.35) and back.
+    let c = (now % 950) as f32 / 950.;
+    let c = if c < 0.5 { c * 2. } else { (1. - c) * 2. };
+    let (cx, cy) = (1. - 0.25 * c, 1. + 0.35 * c);
+    let tan = sk.to_radians().tan();
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let k = 1.25; // the 24 by 32 box drawn at 30 by 40
+            let (ox, oy) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+            // The flame's box bottom, 12, 30: the origin of its sway.
+            let sway = |x: f32, y: f32| {
+                let (dx, dy) = (x - 12., y - 30.);
+                (12. + sx * (dx + tan * dy), 30. + sy * dy)
+            };
+            let at = |(x, y): (f32, f32)| {
+                let (x, y) = sway(x, y);
+                point(px(ox + x * k), px(oy + y * k))
+            };
+            let mut b = PathBuilder::fill();
+            // M12 1 C14 8 21 12 21 21 a9 9 0 0 1 -18 0 C3 12 10 8 12 1 z
+            b.move_to(at((12., 1.)));
+            b.cubic_bezier_to(at((21., 21.)), at((14., 8.)), at((21., 12.)));
+            // The arc across the bottom, as a half circle of 9 about (12, 21).
+            for i in 1..=24 {
+                let a = std::f32::consts::PI * i as f32 / 24.;
+                b.line_to(at((12. + 9. * a.cos(), 21. + 9. * a.sin())));
+            }
+            b.cubic_bezier_to(at((12., 1.)), at((3., 12.)), at((10., 8.)));
+            b.close();
+            if let Ok(p) = b.build() {
+                window.paint_path(p, rgb(0xE8A33D));
+            }
+            // The core: an ellipse about (12, 23), 4 by 6, grown from its bottom.
+            let mut e = PathBuilder::fill();
+            for i in 0..32 {
+                let a = std::f32::consts::TAU * i as f32 / 32.;
+                let (x, y) = (12. + 4. * cx * a.cos(), 29. + (23. + 6. * a.sin() - 29.) * cy);
+                if i == 0 {
+                    e.move_to(at((x, y)));
+                } else {
+                    e.line_to(at((x, y)));
+                }
+            }
+            e.close();
+            if let Ok(p) = e.build() {
+                window.paint_path(p, rgb(0xF6D48A));
+            }
+        },
+    )
+    .flex_none()
+    .w(px(30.))
+    .h(px(40.))
 }
 
 /// Dot `i`'s opacity `now` ms in: Invoke's `blink`, 1.4 s a loop, each dot
@@ -2915,7 +2999,9 @@ impl SeanceApp {
                 ListItem::Circle(c, _) => seen.contains(&i) && self.chat_row_waits(c),
                 _ => false,
             }) || self.chat.selected.as_deref().is_some_and(|ws| {
-                self.chat_header_waits(ws) || self.chat_status_line(ws).is_some()
+                self.chat_header_waits(ws)
+                    || self.chat_status_line(ws).is_some()
+                    || !self.chat.threads.contains_key(ws)
             });
         self.chat.frames = chat_frames(
             crew,
@@ -3514,7 +3600,7 @@ impl SeanceApp {
                     CircleDrop::Reorder => {}
                     CircleDrop::MoveThenReorder => this.chat_move_to_space(&drag.slug, &target, cx),
                 }
-                this.reorder_circle(&drag.slug, &drop_ws);
+                this.reorder_circle(space_key(&drag.slug), space_key(&drop_ws));
                 cx.notify();
             }))
             .context_menu(move |menu, window, cx| {
@@ -4176,6 +4262,24 @@ impl SeanceApp {
                     .children((0..3u64).map(|i| div().child("●").opacity(blink_opacity(now, i)))),
             );
         }
+        if messages.is_none() {
+            // The thread has not arrived: Invoke's loading screen, its drawn
+            // teardrop flame (not a skin torch) over "Conjuring this chat…".
+            thread = thread.child(
+                div()
+                    .flex_none()
+                    .w_full()
+                    .py(px(72.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(12.))
+                    .text_sm()
+                    .text_color(SeancePalette::text_dim())
+                    .child(invoke_flame(now_ms()))
+                    .child("Conjuring this chat…"),
+            );
+        }
         if messages.is_some_and(<[Msg]>::is_empty) {
             let no_claude = chat_local::is_local() && !chat_local::has_claude(&ws);
             let mut empty = div().flex().flex_col().gap(px(8.)).child(
@@ -4783,6 +4887,8 @@ impl SeanceApp {
                     .text_color(match (ink, accent) {
                         (Some(i), true) => hex(i.ink),
                         (Some(i), false) => hex(i.soft),
+                        // The accent violet sinks into Brian's own violet bubble.
+                        (None, true) if m.from == "me" => SeancePalette::text(),
                         (None, true) => SeancePalette::violet(),
                         (None, false) => SeancePalette::text_dim(),
                     })
@@ -4844,16 +4950,20 @@ impl SeanceApp {
                 .into_any_element()
         });
         // A definite width (a bubble's most), not a cap: a row sized by its
-        // content never shrinks a long chip, and it ran off the window.
-        // Pills are one line each (a long answer is cut short, its tooltip holds
-        // it all): gpui keeps only the last text measure of an element, so text
-        // that wraps inside a wrapping row left the row short.
-        let pills = div().w(relative(0.72)).flex().flex_wrap().gap_2().children(
-            m.choices
+        // content never shrinks a long chip, and it ran off the window. Pills
+        // are one line each (a long answer is cut short, its tooltip holds it
+        // all): gpui keeps only the last text measure of an element, so text
+        // that wraps inside a wrapping row left the row short and the next
+        // message drew over it.
+        let items: Vec<(f32, AnyElement)> = (m.choices
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| *c != chat_local::CODE_BOX)
                 .map(|(i, choice)| {
+                    // A rough width in points (text_sm is about 7.6 a character,
+                    // plus the padding): enough to put pills in rows by hand.
+                    let est = choice.chars().count() as f32 * 7.6 + 26.;
+                    let long = est > PILL_ROW_W;
                     let is_picked = picked.as_deref() == Some(choice.as_str());
                     let lead_pick = i == 0 && picked.is_none();
                     let fill = if is_picked {
@@ -4877,9 +4987,9 @@ impl SeanceApp {
                     .px_3()
                     .py_1()
                     .text_sm()
-                    .max_w_full()
-                    .min_w_0()
-                    .truncate()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .when(long, |d| d.max_w(px(PILL_ROW_W)).truncate())
                     .tooltip(tip_s(choice.clone()))
                     .text_left()
                     .when(!carve::slick(), |d| {
@@ -4900,11 +5010,12 @@ impl SeanceApp {
                     .when(picked.is_some() && !is_picked, |d| d.opacity(0.4))
                     .child(choice.clone());
                     if picked.is_some() {
-                        return pill;
+                        return (est.min(PILL_ROW_W), pill.into_any_element());
                     }
                     let spec_change = changes_spec(m, choice);
                     let choice = choice.clone();
-                    pill.cursor_pointer()
+                    let pill = pill
+                        .cursor_pointer()
                         .when(!carve::slick(), |d| {
                             d.hover(|s| s.bg(SeancePalette::violet().opacity(0.25)))
                         })
@@ -4922,9 +5033,31 @@ impl SeanceApp {
                             } else {
                                 this.chat_answer(id, choice.clone(), cx);
                             }
-                        }))
-                }),
-        );
+                        }));
+                    (est.min(PILL_ROW_W), pill.into_any_element())
+                }))
+        .collect();
+        // Rows by hand, one line high each: a wrapping row's height and a
+        // truncating pill's width both rested on gpui's text measure, which
+        // left a label cut short and the next line drawn over the pills.
+        let mut rows: Vec<(f32, Vec<AnyElement>)> = Vec::new();
+        for (w, el) in items {
+            match rows.last_mut() {
+                Some((used, row)) if *used + 8. + w <= PILL_ROW_W => {
+                    *used += 8. + w;
+                    row.push(el);
+                }
+                _ => rows.push((w, vec![el])),
+            }
+        }
+        let pills = div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap_2()
+            .children(rows.into_iter().map(|(_, row)| {
+                div().flex().flex_row().items_center().gap_2().children(row)
+            }));
         div()
             .flex()
             .flex_col()
@@ -4985,7 +5118,26 @@ impl SeanceApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{circle_drop, copy_choice, CircleDrop};
+    use super::{circle_drop, copy_choice, space_key, CircleDrop};
+
+    #[test]
+    fn each_circle_keeps_its_own_unsent_text() {
+        let mut d = HashMap::new();
+        park_typed(&mut d, "a".into(), "half a thought");
+        park_typed(&mut d, "b".into(), "   ");
+        assert_eq!(d.get("a").map(String::as_str), Some("half a thought"));
+        assert!(!d.contains_key("b"));
+        // A sheet draft already waiting stays, after the typed text.
+        d.insert("c".into(), "from the sheet".into());
+        park_typed(&mut d, "c".into(), "mine");
+        assert_eq!(d["c"], "mine from the sheet");
+    }
+
+    #[test]
+    fn a_marked_mac_circle_is_looked_up_by_its_plain_slug() {
+        assert_eq!(space_key("m~garmin-nav"), "garmin-nav");
+        assert_eq!(space_key("circle-11"), "circle-11");
+    }
 
     #[test]
     fn each_circle_keeps_its_own_unsent_text() {
@@ -6089,7 +6241,7 @@ mod tests {
         let (text, dim, faint) = (hex(0xE6E1D6), hex(0xACA79D), hex(0x75716A));
         assert_eq!(plain_stamp(true, true, text, dim, faint), text);
         assert_eq!(plain_stamp(false, true, text, dim, faint), dim);
-        assert_eq!(plain_stamp(true, false, text, dim, faint), faint);
+        assert_eq!(plain_stamp(true, false, text, dim, faint), text);
         assert_eq!(plain_stamp(false, false, text, dim, faint), faint);
     }
 

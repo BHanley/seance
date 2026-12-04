@@ -172,6 +172,75 @@ pub fn expand(body: &str, pane: &str, cwd: &str, selection: &str) -> String {
         .replace("{selection}", selection)
 }
 
+/// The fill-in slot: a body containing it asks for one value at send time.
+pub const VAR: &str = "{}";
+
+pub fn has_var(body: &str) -> bool {
+    body.contains(VAR)
+}
+
+/// Placeholders first, then the fill-in value, so pasted text containing
+/// `{pane}` etc. reaches the agent verbatim.
+pub fn fill(body: &str, pane: &str, cwd: &str, value: &str) -> String {
+    expand(body, pane, cwd, "").replace(VAR, value.trim())
+}
+
+/// The user file's own entries, in file order. Missing file = empty; a file
+/// that doesn't parse is an error so callers never write over it.
+pub fn user_entries(user_json: Option<&str>) -> Result<Vec<PromptEntry>, String> {
+    match user_json {
+        None => Ok(Vec::new()),
+        Some(s) if s.trim().is_empty() => Ok(Vec::new()),
+        Some(s) => serde_json::from_str::<PromptFile>(s)
+            .map(|f| f.prompts)
+            .map_err(|e| format!("prompts.json doesn't parse ({e}); fix it by hand first")),
+    }
+}
+
+fn write_user(prompts: Vec<PromptEntry>) -> String {
+    serde_json::to_string_pretty(&PromptFile { prompts })
+        .unwrap_or_else(|_| "{\"prompts\":[]}".into())
+}
+
+/// Add (`id` None) or edit a user prompt; returns the new file JSON and the
+/// entry's id. Edit keeps id, tags and `when_command`. New ids avoid builtin
+/// ids too — a user id equal to a builtin's replaces it in the palette.
+pub fn upsert_user(
+    user_json: Option<&str>,
+    id: Option<&str>,
+    title: &str,
+    body: &str,
+) -> Result<(String, String), String> {
+    let mut prompts = user_entries(user_json)?;
+    if let Some(slot) = id.and_then(|id| prompts.iter_mut().find(|p| p.id == id)) {
+        slot.title = title.to_string();
+        slot.body = body.to_string();
+        let id = slot.id.clone();
+        return Ok((write_user(prompts), id));
+    }
+    let taken: Vec<String> = prompts
+        .iter()
+        .map(|p| p.id.clone())
+        .chain(builtins().into_iter().map(|p| p.id))
+        .collect();
+    let taken_refs: Vec<&str> = taken.iter().map(String::as_str).collect();
+    let new_id = seance_core::util::unique_slug(title, &taken_refs);
+    prompts.push(PromptEntry {
+        id: new_id.clone(),
+        title: title.to_string(),
+        body: body.to_string(),
+        tags: Vec::new(),
+        when_command: None,
+    });
+    Ok((write_user(prompts), new_id))
+}
+
+pub fn remove_user(user_json: Option<&str>, id: &str) -> Result<String, String> {
+    let mut prompts = user_entries(user_json)?;
+    prompts.retain(|p| p.id != id);
+    Ok(write_user(prompts))
+}
+
 /// Ensure a default user file exists with comments-as-example (JSON only).
 pub fn ensure_user_file() -> PathBuf {
     let path = config_path();
@@ -210,6 +279,41 @@ mod tests {
         // No user file → builtins only, and bad JSON degrades the same way.
         assert_eq!(merge_with_user(None).len(), builtins().len());
         assert_eq!(merge_with_user(Some("[not json")).len(), builtins().len());
+    }
+
+    #[test]
+    fn fill_replaces_the_slot_after_placeholders() {
+        let body = "connect to this cadence slack thread {} from {pane}";
+        assert!(has_var(body));
+        assert_eq!(
+            fill(
+                body,
+                "w1",
+                "/tmp",
+                "  https://x/{pane} and keep them posted \n"
+            ),
+            "connect to this cadence slack thread https://x/{pane} and keep them posted from w1"
+        );
+        assert!(!has_var("no slot here"));
+    }
+
+    #[test]
+    fn user_file_edits_keep_order_ids_and_refuse_bad_json() {
+        let (j, id) = upsert_user(None, None, "Arm", "a").unwrap();
+        assert_eq!(id, "arm-2", "builtin ids are taken");
+        let (j, id2) = upsert_user(Some(&j), None, "slack thread", "go {}").unwrap();
+        let (j, same) = upsert_user(Some(&j), Some(&id), "Arm!", "b").unwrap();
+        assert_eq!(same, id);
+        let ids: Vec<String> = user_entries(Some(&j))
+            .unwrap()
+            .into_iter()
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(ids, vec![id.clone(), id2.clone()]);
+        let j = remove_user(Some(&j), &id).unwrap();
+        assert_eq!(user_entries(Some(&j)).unwrap().len(), 1);
+        assert!(upsert_user(Some("[oops"), None, "x", "y").is_err());
+        assert!(remove_user(Some("[oops"), "x").is_err());
     }
 
     #[test]

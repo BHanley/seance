@@ -188,9 +188,7 @@ pub fn local_exe() -> Result<PathBuf> {
     }
     // Invoke (the phone chat) is carried inside the app: unpack it beside the
     // daemon copy so the app itself is never what runs.
-    if !crate::term_config::personal() {
-        crate::invoke::stage_from_bundle(&exe);
-    }
+    crate::invoke::stage_from_bundle(&exe);
     match ensure_copy(&exe) {
         Ok(copy) => Ok(copy),
         Err(e) => {
@@ -211,9 +209,8 @@ fn ensure_copy(exe: &Path) -> Result<PathBuf> {
     if !(dest.is_file() && same_bytes(&src, &dest)) {
         install_copy(&src, &dest)?;
     }
-    if !crate::term_config::personal() {
-        link_cli(&dest);
-    }
+    // Invoke finds `seance` here; a personal setup's panes keep their own PATH.
+    link_cli(&dest);
     let names: Vec<String> = std::fs::read_dir(&dir)?
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())

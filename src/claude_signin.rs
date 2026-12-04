@@ -54,7 +54,7 @@ fn pick_claude(
 /// saw. We read PATH rather than ask `command -v`, which answers with alias
 /// text when `claude` is an alias. Our own marker line picks the answer out
 /// of whatever the rc files print.
-fn login_shell_path() -> Option<String> {
+pub(crate) fn login_shell_path() -> Option<String> {
     let shell = std::env::var("SHELL")
         .ok()
         .filter(|s| s.starts_with('/'))
