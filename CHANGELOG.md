@@ -17,6 +17,22 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.35] — 2026-12-04
+
+### Added
+- Chat: a "PRs in flight" row atop the circle list shows your open pull requests by circle. Right-click one to open it in its circle with the link typed in.
+- Chat: circles from your other machine's hub act like this hub's: tasks chip, search hits, forwarding and moves between spaces.
+- A signed-out Claude is spotted: every 30 minutes Seance checks, and a corner card names the machine with a Sign in button.
+- Invoke on the phone: long press a PR to open its circle with the link in the box, with a water ripple and a light buzz.
+- Invoke on the phone: drawers slide up and down smoothly.
+
+### Fixed
+- Chat: each circle keeps its own unsent text when you switch circles.
+- Chat: a long alert wraps inside the thread instead of running past its edge.
+- Chat: choice pills sit side by side, one line each.
+- Closing a pane never stalls Seance while the pane's program exits.
+- Invoke: the back-arrow count leaves out Alerts.
+
 ## [0.28.34] — 2026-11-25
 
 ### Fixed
