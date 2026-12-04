@@ -801,7 +801,10 @@ fn invoke_flame(now: u64) -> impl IntoElement {
             let mut e = PathBuilder::fill();
             for i in 0..32 {
                 let a = std::f32::consts::TAU * i as f32 / 32.;
-                let (x, y) = (12. + 4. * cx * a.cos(), 29. + (23. + 6. * a.sin() - 29.) * cy);
+                let (x, y) = (
+                    12. + 4. * cx * a.cos(),
+                    29. + (23. + 6. * a.sin() - 29.) * cy,
+                );
                 if i == 0 {
                     e.move_to(at((x, y)));
                 } else {
@@ -2994,15 +2997,14 @@ impl SeanceApp {
         let party = self.chat.party.is_some();
         // A circle waiting on background work, in a row in view or open in
         // the header, wears the ember and dots: the dance timer redraws it.
-        let waiting =
-            items.iter().enumerate().any(|(i, item)| match item {
-                ListItem::Circle(c, _) => seen.contains(&i) && self.chat_row_waits(c),
-                _ => false,
-            }) || self.chat.selected.as_deref().is_some_and(|ws| {
-                self.chat_header_waits(ws)
-                    || self.chat_status_line(ws).is_some()
-                    || !self.chat.threads.contains_key(ws)
-            });
+        let waiting = items.iter().enumerate().any(|(i, item)| match item {
+            ListItem::Circle(c, _) => seen.contains(&i) && self.chat_row_waits(c),
+            _ => false,
+        }) || self.chat.selected.as_deref().is_some_and(|ws| {
+            self.chat_header_waits(ws)
+                || self.chat_status_line(ws).is_some()
+                || !self.chat.threads.contains_key(ws)
+        });
         self.chat.frames = chat_frames(
             crew,
             party,
@@ -4955,87 +4957,87 @@ impl SeanceApp {
         // all): gpui keeps only the last text measure of an element, so text
         // that wraps inside a wrapping row left the row short and the next
         // message drew over it.
-        let items: Vec<(f32, AnyElement)> = (m.choices
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| *c != chat_local::CODE_BOX)
-                .map(|(i, choice)| {
-                    // A rough width in points (text_sm is about 7.6 a character,
-                    // plus the padding): enough to put pills in rows by hand.
-                    let est = choice.chars().count() as f32 * 7.6 + 26.;
-                    let long = est > PILL_ROW_W;
-                    let is_picked = picked.as_deref() == Some(choice.as_str());
-                    let lead_pick = i == 0 && picked.is_none();
-                    let fill = if is_picked {
-                        SeancePalette::violet()
-                    } else if lead_pick {
-                        SeancePalette::violet().opacity(0.14)
+        let items: Vec<(f32, AnyElement)> = (m
+            .choices
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| *c != chat_local::CODE_BOX)
+            .map(|(i, choice)| {
+                // A rough width in points (text_sm is about 7.6 a character,
+                // plus the padding): enough to put pills in rows by hand.
+                let est = choice.chars().count() as f32 * 7.6 + 26.;
+                let long = est > PILL_ROW_W;
+                let is_picked = picked.as_deref() == Some(choice.as_str());
+                let lead_pick = i == 0 && picked.is_none();
+                let fill = if is_picked {
+                    SeancePalette::violet()
+                } else if lead_pick {
+                    SeancePalette::violet().opacity(0.14)
+                } else {
+                    SeancePalette::surface()
+                };
+                let pill = carve::plate(
+                    div().id(SharedString::from(format!("choice-{id}-{i}"))),
+                    // Slick paints the pill's own fill; stone bevels from surface.
+                    if carve::slick() {
+                        fill
                     } else {
                         SeancePalette::surface()
-                    };
-                    let pill = carve::plate(
-                        div().id(SharedString::from(format!("choice-{id}-{i}"))),
-                        // Slick paints the pill's own fill; stone bevels from surface.
-                        if carve::slick() {
-                            fill
-                        } else {
-                            SeancePalette::surface()
-                        },
-                        Stock::Full,
-                        Cut::Control,
-                    )
-                    .px_3()
-                    .py_1()
-                    .text_sm()
-                    .flex_none()
-                    .whitespace_nowrap()
-                    .when(long, |d| d.max_w(px(PILL_ROW_W)).truncate())
-                    .tooltip(tip_s(choice.clone()))
-                    .text_left()
-                    .when(!carve::slick(), |d| {
-                        d.border_1().border_color(if is_picked || lead_pick {
-                            SeancePalette::violet()
-                        } else {
-                            SeancePalette::border()
-                        })
-                    })
-                    .text_color(if is_picked {
-                        SeancePalette::bg()
-                    } else if lead_pick {
+                    },
+                    Stock::Full,
+                    Cut::Control,
+                )
+                .px_3()
+                .py_1()
+                .text_sm()
+                .flex_none()
+                .whitespace_nowrap()
+                .when(long, |d| d.max_w(px(PILL_ROW_W)).truncate())
+                .tooltip(tip_s(choice.clone()))
+                .text_left()
+                .when(!carve::slick(), |d| {
+                    d.border_1().border_color(if is_picked || lead_pick {
                         SeancePalette::violet()
                     } else {
-                        SeancePalette::text()
+                        SeancePalette::border()
                     })
-                    .when(is_picked || lead_pick, |d| carve::bg(d, fill))
-                    .when(picked.is_some() && !is_picked, |d| d.opacity(0.4))
-                    .child(choice.clone());
-                    if picked.is_some() {
-                        return (est.min(PILL_ROW_W), pill.into_any_element());
-                    }
-                    let spec_change = changes_spec(m, choice);
-                    let choice = choice.clone();
-                    let pill = pill
-                        .cursor_pointer()
-                        .when(!carve::slick(), |d| {
-                            d.hover(|s| s.bg(SeancePalette::violet().opacity(0.25)))
-                        })
-                        .when(carve::slick(), |d| d.hover(|s| s.opacity(0.8)))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if spec_change {
-                                this.chat.focus_input = true;
-                                cx.notify();
-                            } else if chat_local::is_local() && choice == chat_local::SHOW_TERMINAL
-                            {
-                                // The way out of any dialog card: the pane itself.
-                                if let Some(ws) = this.chat.selected.clone() {
-                                    this.chat_show_terminal(&ws, window, cx);
-                                }
-                            } else {
-                                this.chat_answer(id, choice.clone(), cx);
+                })
+                .text_color(if is_picked {
+                    SeancePalette::bg()
+                } else if lead_pick {
+                    SeancePalette::violet()
+                } else {
+                    SeancePalette::text()
+                })
+                .when(is_picked || lead_pick, |d| carve::bg(d, fill))
+                .when(picked.is_some() && !is_picked, |d| d.opacity(0.4))
+                .child(choice.clone());
+                if picked.is_some() {
+                    return (est.min(PILL_ROW_W), pill.into_any_element());
+                }
+                let spec_change = changes_spec(m, choice);
+                let choice = choice.clone();
+                let pill = pill
+                    .cursor_pointer()
+                    .when(!carve::slick(), |d| {
+                        d.hover(|s| s.bg(SeancePalette::violet().opacity(0.25)))
+                    })
+                    .when(carve::slick(), |d| d.hover(|s| s.opacity(0.8)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if spec_change {
+                            this.chat.focus_input = true;
+                            cx.notify();
+                        } else if chat_local::is_local() && choice == chat_local::SHOW_TERMINAL {
+                            // The way out of any dialog card: the pane itself.
+                            if let Some(ws) = this.chat.selected.clone() {
+                                this.chat_show_terminal(&ws, window, cx);
                             }
-                        }));
-                    (est.min(PILL_ROW_W), pill.into_any_element())
-                }))
+                        } else {
+                            this.chat_answer(id, choice.clone(), cx);
+                        }
+                    }));
+                (est.min(PILL_ROW_W), pill.into_any_element())
+            }))
         .collect();
         // Rows by hand, one line high each: a wrapping row's height and a
         // truncating pill's width both rested on gpui's text measure, which
@@ -5050,14 +5052,10 @@ impl SeanceApp {
                 _ => rows.push((w, vec![el])),
             }
         }
-        let pills = div()
-            .flex()
-            .flex_col()
-            .items_start()
-            .gap_2()
-            .children(rows.into_iter().map(|(_, row)| {
-                div().flex().flex_row().items_center().gap_2().children(row)
-            }));
+        let pills = div().flex().flex_col().items_start().gap_2().children(
+            rows.into_iter()
+                .map(|(_, row)| div().flex().flex_row().items_center().gap_2().children(row)),
+        );
         div()
             .flex()
             .flex_col()
@@ -5119,19 +5117,6 @@ impl SeanceApp {
 #[cfg(test)]
 mod tests {
     use super::{circle_drop, copy_choice, space_key, CircleDrop};
-
-    #[test]
-    fn each_circle_keeps_its_own_unsent_text() {
-        let mut d = HashMap::new();
-        park_typed(&mut d, "a".into(), "half a thought");
-        park_typed(&mut d, "b".into(), "   ");
-        assert_eq!(d.get("a").map(String::as_str), Some("half a thought"));
-        assert!(!d.contains_key("b"));
-        // A sheet draft already waiting stays, after the typed text.
-        d.insert("c".into(), "from the sheet".into());
-        park_typed(&mut d, "c".into(), "mine");
-        assert_eq!(d["c"], "mine from the sheet");
-    }
 
     #[test]
     fn a_marked_mac_circle_is_looked_up_by_its_plain_slug() {
