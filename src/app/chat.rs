@@ -1382,8 +1382,6 @@ fn preview(m: &Msg) -> String {
     }
 }
 
-/// Circles Invoke's phone list shows under Active: not alerts, with unread
-/// messages or a last message under two hours old, newest first.
 /// Host and Front Desk rows lead their space; the rest keep their order.
 fn roles_first<K: Ord>(rows: &mut [CircleRow], space: impl Fn(&CircleRow) -> K) {
     rows.sort_by_key(|c| (space(c), c.role.is_none()));
@@ -1398,6 +1396,8 @@ fn role_tag(role: Option<&str>) -> Option<(&'static str, Hsla)> {
     }
 }
 
+/// Circles Invoke's phone list shows under Active: not alerts, with unread
+/// messages or a last message under two hours old, newest first.
 fn active_circles(circles: &[CircleRow], now: u64) -> Vec<CircleRow> {
     let mut active: Vec<CircleRow> = circles
         .iter()
