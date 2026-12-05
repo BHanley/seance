@@ -229,8 +229,6 @@ pub(super) fn render_move(
     dancing: bool,
     poked: Option<(usize, u64)>,
 ) -> AnyElement {
-    let body = rgb(BODY[sprite.color]);
-    let ink = rgb(INK);
     let now = super::util::now_ms();
     let (dx, dy) = match poked {
         Some((mv, start)) if now.saturating_sub(start) < DANCE_MS => {
@@ -239,6 +237,23 @@ pub(super) fn render_move(
         _ if dancing || partying(now) => dance_step(sprite.phase, now / 240),
         _ => (0., 0.),
     };
+    draw(sprite, cell, dx, dy)
+}
+
+/// A host's dance while circles under it work: the same steps, slower (a
+/// 1.35 s bar) and half as big.
+pub(super) fn render_calm(sprite: &Sprite, cell: f32) -> AnyElement {
+    let (dx, dy) = dance_step(sprite.phase, super::util::now_ms() / CALM_STEP_MS);
+    draw(sprite, cell, dx * 0.5, dy * 0.5)
+}
+
+/// One step of [`render_calm`]'s four-step bar.
+const CALM_STEP_MS: u64 = 1350 / 4;
+
+/// The sprite drawn `(dx, dy)` cells off its place.
+fn draw(sprite: &Sprite, cell: f32, dx: f32, dy: f32) -> AnyElement {
+    let body = rgb(BODY[sprite.color]);
+    let ink = rgb(INK);
     div()
         .flex_none()
         .relative()
