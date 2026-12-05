@@ -34,6 +34,8 @@ pub fn run_daemon(args: Vec<String>) -> ! {
     }
     #[cfg(target_os = "macos")]
     extend_macos_path();
+    #[cfg(target_os = "macos")]
+    move_into_helper(&args);
     let code = match run_daemon_inner(args) {
         Ok(()) => 0,
         Err(e) => {
@@ -889,12 +891,41 @@ fn recv_handoff(stream: UnixStream) -> Result<(HandoffBundle, Vec<OwnedFd>)> {
 /// leaves the old inode mapped and `current_exe()` reports
 /// `…/seance (deleted)`. Spawning that path fails. The *new* binary lives at
 /// the original path without the suffix — use that when present.
+/// A daemon started from the plain bin/ copy (a `seance upgrade` from an
+/// older daemon) moves into this version's Seance Helper before anything
+/// else: same process, so a takeover's handoff socket and inherited files
+/// stay; only the binary it runs from changes. See local_copy.
+#[cfg(target_os = "macos")]
+fn move_into_helper(args: &[String]) {
+    use std::os::unix::process::CommandExt;
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(helper) =
+        local_copy::move_into_helper(&exe, local_copy::installed_helper_exe().as_deref())
+    else {
+        return;
+    };
+    eprintln!("[seance daemon] moving into {}", helper.display());
+    let err = std::process::Command::new(&helper)
+        .arg("daemon")
+        .args(args)
+        .exec();
+    eprintln!("[seance daemon] could not move into Seance Helper, staying: {err}");
+}
+
 fn resolve_upgrade_bin() -> Result<PathBuf> {
     if let Ok(p) = std::env::var("SEANCE_BIN") {
         let pb = PathBuf::from(&p);
         if pb.is_file() {
             return Ok(pb);
         }
+    }
+    // The Seance Helper for this version, when there is one: grants given to
+    // it survive updates (local_copy).
+    #[cfg(target_os = "macos")]
+    if let Some(h) = local_copy::installed_helper_exe() {
+        return Ok(h);
     }
     let exe = std::env::current_exe().context("current_exe")?;
     let s = exe.to_string_lossy();

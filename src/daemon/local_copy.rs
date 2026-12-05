@@ -243,10 +243,81 @@ fn same_bundle(src: &Path, dest: &Path) -> bool {
         )
 }
 
+fn helper_root() -> Option<PathBuf> {
+    Some(bin_dir()?.parent()?.join("helper"))
+}
+
+/// This version's helper binary under Application Support, when it is there.
+pub fn installed_helper_exe() -> Option<PathBuf> {
+    let exe = helper_exe(
+        &helper_root()?
+            .join(env!("CARGO_PKG_VERSION"))
+            .join(HELPER_APP),
+    );
+    exe.is_file().then_some(exe)
+}
+
+/// Should a daemon running from `current` move into the helper? Only when it
+/// runs from somewhere else (the plain bin/ copy a `seance upgrade` started)
+/// and the helper is there; inside the helper it never moves again.
+pub fn move_into_helper(current: &Path, helper: Option<&Path>) -> Option<PathBuf> {
+    let helper = helper?;
+    (!current
+        .to_string_lossy()
+        .contains(&format!("/{HELPER_APP}/")))
+    .then(|| helper.to_path_buf())
+}
+
+/// Before `seance upgrade` from an app: refresh the plain copy the running
+/// daemon will start (its own path), and the helper copy the new daemon then
+/// moves into. Returns both paths.
+pub fn prepare_upgrade(app_exe: &Path) -> Result<(PathBuf, Option<PathBuf>)> {
+    let bin = ensure_copy(app_exe)?;
+    let helper = match helper_source(app_exe) {
+        Some(h) => Some(ensure_helper(&h)?),
+        None => None,
+    };
+    Ok((bin, helper))
+}
+
+/// What `seance upgrade --dry-run` reports, without writing anything.
+pub fn upgrade_plan(app_exe: &Path) -> Vec<String> {
+    let version = env!("CARGO_PKG_VERSION");
+    let mut out = Vec::new();
+    let Some(bin) = bin_dir().map(|d| d.join(copy_name(version))) else {
+        return vec!["no home folder".into()];
+    };
+    let fresh = bin.is_file() && same_bytes(&daemon_source(app_exe), &bin);
+    out.push(format!(
+        "the running daemon restarts from {} ({})",
+        bin.display(),
+        if fresh {
+            "already this build"
+        } else {
+            "upgrade refreshes it from this app first"
+        }
+    ));
+    match (helper_source(app_exe), helper_root()) {
+        (Some(src), Some(root)) => {
+            let dest = root.join(version).join(HELPER_APP);
+            let same = helper_exe(&dest).is_file() && same_bundle(&src, &dest);
+            out.push(format!(
+                "then moves into {} ({})",
+                helper_exe(&dest).display(),
+                if same {
+                    "already this build"
+                } else {
+                    "upgrade copies it from this app first"
+                }
+            ));
+        }
+        _ => out.push("this app has no Seance Helper: the daemon stays on the plain copy".into()),
+    }
+    out
+}
+
 fn ensure_helper(src: &Path) -> Result<PathBuf> {
-    let root = bin_dir()
-        .and_then(|b| Some(b.parent()?.join("helper")))
-        .context("no home folder")?;
+    let root = helper_root().context("no home folder")?;
     let version = env!("CARGO_PKG_VERSION");
     let dest = root.join(version).join(HELPER_APP);
     if !(helper_exe(&dest).is_file() && same_bundle(src, &dest)) {
@@ -405,6 +476,23 @@ mod tests {
         std::fs::write(helper_exe(&bundle), b"daemon").unwrap();
         assert_eq!(helper_source(&exe), Some(bundle));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_daemon_moves_into_the_helper_once() {
+        let helper = Path::new("/h/helper/0.28.34/Seance Helper.app/Contents/MacOS/seance");
+        // Started from the plain copy (an upgrade): moves.
+        assert_eq!(
+            move_into_helper(Path::new("/h/bin/seance-0.28.34"), Some(helper)),
+            Some(helper.to_path_buf())
+        );
+        // Already inside: never again (no exec loop).
+        assert_eq!(move_into_helper(helper, Some(helper)), None);
+        // No helper (older and coworker builds): stays.
+        assert_eq!(
+            move_into_helper(Path::new("/h/bin/seance-0.28.34"), None),
+            None
+        );
     }
 
     #[test]
