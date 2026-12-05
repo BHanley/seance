@@ -4,8 +4,8 @@
 //! --json` for who is signed in and when that runs out.
 //!
 //! Everything that decides something is a pure function with a test (URL
-//! extraction from the login output, the manifest and checksum, the expiry
-//! window); the processes around them are thin. Everything here blocks: run
+//! extraction from the login output, the manifest and checksum, the
+//! signed-out check); the processes around them are thin. Everything here blocks: run
 //! it on a background thread.
 
 use std::io::{Read, Write};
@@ -209,38 +209,16 @@ pub fn parse_utc(s: &str) -> Option<i64> {
     Some(days * 86400 + hh * 3600 + mm * 60 + ss)
 }
 
-/// How soon before it runs out the corner card starts to ask.
-pub const EXPIRY_WINDOW_DAYS: i64 = 3;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Notice {
-    /// Runs out in this many days (rounded up, at least 1).
-    ExpiresIn(i64),
-    /// Signed out, or the date has passed.
+    /// Signed out.
     Expired,
 }
 
-/// Does this status warrant the "sign in again" card? Signed out always;
-/// signed in only when an expiry date is near or past. A sign-in with no
-/// expiry (an API key, say) never nags.
-pub fn expiry_notice(status: &Status, now: i64) -> Option<Notice> {
-    if !status.logged_in {
-        return Some(Notice::Expired);
-    }
-    let left = status.expires_at? - now;
-    if left <= 0 {
-        Some(Notice::Expired)
-    } else if left <= EXPIRY_WINDOW_DAYS * 86400 {
-        Some(Notice::ExpiresIn((left + 86399) / 86400))
-    } else {
-        None
-    }
-}
-
-pub fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+/// Does this status warrant the "sign in again" card? Only when signed out:
+/// Claude renews its own login, so the expiry date alone never raises it.
+pub fn expiry_notice(status: &Status) -> Option<Notice> {
+    (!status.logged_in).then_some(Notice::Expired)
 }
 
 /// Run `cmd` and return its stdout, or None if it didn't finish in `limit`.
@@ -722,28 +700,17 @@ mod tests {
     }
 
     #[test]
-    fn the_card_shows_inside_three_days_and_when_signed_out() {
-        let day = 86400;
-        let now = 1_000_000_000;
+    fn the_card_shows_only_when_signed_out() {
         let st = |logged_in, exp: Option<i64>| Status {
             logged_in,
             email: None,
             expires_at: exp,
         };
-        let n = |s: Status| expiry_notice(&s, now);
-        assert_eq!(n(st(true, Some(now + 16 * day))), None);
-        assert_eq!(n(st(true, Some(now + 3 * day + 1))), None);
-        assert_eq!(n(st(true, Some(now + 3 * day))), Some(Notice::ExpiresIn(3)));
-        assert_eq!(
-            n(st(true, Some(now + 2 * day - 5))),
-            Some(Notice::ExpiresIn(2))
-        );
-        assert_eq!(n(st(true, Some(now + 60))), Some(Notice::ExpiresIn(1)));
-        assert_eq!(n(st(true, Some(now))), Some(Notice::Expired));
-        assert_eq!(n(st(true, Some(now - day))), Some(Notice::Expired));
-        assert_eq!(n(st(false, None)), Some(Notice::Expired));
-        // Signed in with no expiry (an API key) is left alone.
-        assert_eq!(n(st(true, None)), None);
+        assert_eq!(expiry_notice(&st(false, None)), Some(Notice::Expired));
+        // Signed in, the date never raises it: near, past or missing.
+        assert_eq!(expiry_notice(&st(true, Some(60))), None);
+        assert_eq!(expiry_notice(&st(true, Some(-86400))), None);
+        assert_eq!(expiry_notice(&st(true, None)), None);
     }
 
     #[test]

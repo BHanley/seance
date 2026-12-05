@@ -1,8 +1,8 @@
 //! Signing in to Claude without a terminal: the card that installs Claude
 //! Code with a real progress bar, runs `claude auth login` itself, waits for
 //! the browser, takes a pasted code if the login asks for one, and says who
-//! signed in. The same card, in the corner, is "Sign in again" when the
-//! sign-in is about to expire or already has (`Relogin`).
+//! signed in. The same card, in the corner, is "Sign in again" when this
+//! Mac's Claude is signed out (`Relogin`).
 //!
 //! The logic that decides things is in `claude_signin.rs` and the pure
 //! functions below (`step_for_progress`, `step_for_poll`); the rest is the
@@ -167,21 +167,15 @@ pub(super) fn step_for_poll(
 /// The corner card's headline for a notice.
 pub(super) fn notice_title(n: Notice) -> String {
     match n {
-        Notice::ExpiresIn(1) => "Your Claude sign-in expires in 1 day".into(),
-        Notice::ExpiresIn(d) => format!("Your Claude sign-in expires in {d} days"),
         Notice::Expired => "Your Claude sign-in has expired".into(),
     }
 }
 
 /// The notice after a fresh look: the fresh status decides; one that
 /// couldn't be read leaves the notice as it was.
-pub(super) fn notice_after_recheck(
-    old: Option<Notice>,
-    fresh: Option<&Status>,
-    now: i64,
-) -> Option<Notice> {
+pub(super) fn notice_after_recheck(old: Option<Notice>, fresh: Option<&Status>) -> Option<Notice> {
     match fresh {
-        Some(s) => signin::expiry_notice(s, now),
+        Some(s) => signin::expiry_notice(s),
         None => old,
     }
 }
@@ -520,20 +514,30 @@ impl SeanceApp {
             // Let the window settle first.
             cx.background_executor().timer(Duration::from_secs(8)).await;
             loop {
-                let notice = cx
+                let read = cx
                     .background_executor()
                     .spawn(async {
                         let claude = signin::find_claude()?;
                         let status = signin::fetch_status(&claude)?;
-                        let first = signin::expiry_notice(&status, signin::now_secs())?;
-                        // Claude renews its own login: look again before a card goes up.
-                        let fresh = signin::fetch_status(&claude);
-                        notice_after_recheck(Some(first), fresh.as_ref(), signin::now_secs())
+                        signin::expiry_notice(&status)?;
+                        // Look again before a card goes up; an unread second look keeps the first.
+                        let status = signin::fetch_status(&claude).unwrap_or(status);
+                        signin::expiry_notice(&status).map(|n| (n, claude, status))
                     })
                     .await;
                 if this
                     .update(cx, |this, cx| {
-                        this.signin.notice = notice;
+                        if let Some((_, claude, s)) = &read {
+                            if this.signin.notice.is_none() || this.signin.dismissed {
+                                eprintln!(
+                                    "[seance gui] sign-in card raised: claude={} loggedIn={} loginExpiresAt={:?}",
+                                    claude.display(),
+                                    s.logged_in,
+                                    s.expires_at
+                                );
+                            }
+                        }
+                        this.signin.notice = read.map(|r| r.0);
                         this.signin.dismissed = false;
                         cx.notify();
                     })
@@ -569,7 +573,7 @@ impl SeanceApp {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let old = this.signin.notice;
-                let next = notice_after_recheck(old, fresh.as_ref(), signin::now_secs());
+                let next = notice_after_recheck(old, fresh.as_ref());
                 if old.is_some() && next != old {
                     this.signin.notice = next;
                     cx.notify();
@@ -1159,20 +1163,12 @@ mod tests {
 
     #[test]
     fn the_corner_card_shows_only_in_chat_when_due_and_not_dismissed() {
-        let n = Some(Notice::ExpiresIn(2));
+        let n = Some(Notice::Expired);
         assert!(show_notice(n, false, true, false));
         assert!(!show_notice(None, false, true, false));
         assert!(!show_notice(n, true, true, false), "Later");
         assert!(!show_notice(n, false, false, false), "not in Chat");
         assert!(!show_notice(n, false, true, true), "a card is already up");
-        assert_eq!(
-            notice_title(Notice::ExpiresIn(2)),
-            "Your Claude sign-in expires in 2 days"
-        );
-        assert_eq!(
-            notice_title(Notice::ExpiresIn(1)),
-            "Your Claude sign-in expires in 1 day"
-        );
         assert_eq!(
             notice_title(Notice::Expired),
             "Your Claude sign-in has expired"
@@ -1181,14 +1177,13 @@ mod tests {
 
     #[test]
     fn a_fresh_status_decides_the_notice_and_an_unread_one_keeps_it() {
-        let now = 1_000_000;
-        let renewed = Status {
+        let signed_in = Status {
             logged_in: true,
             email: None,
-            expires_at: Some(now + 23 * 86400),
+            expires_at: Some(60),
         };
-        let old = Some(Notice::ExpiresIn(1));
-        assert_eq!(notice_after_recheck(old, Some(&renewed), now), None);
-        assert_eq!(notice_after_recheck(old, None, now), old);
+        let old = Some(Notice::Expired);
+        assert_eq!(notice_after_recheck(old, Some(&signed_in)), None);
+        assert_eq!(notice_after_recheck(old, None), old);
     }
 }
