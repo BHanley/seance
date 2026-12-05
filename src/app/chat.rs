@@ -1384,6 +1384,20 @@ fn preview(m: &Msg) -> String {
 
 /// Circles Invoke's phone list shows under Active: not alerts, with unread
 /// messages or a last message under two hours old, newest first.
+/// Host and Front Desk rows lead their space; the rest keep their order.
+fn roles_first<K: Ord>(rows: &mut [CircleRow], space: impl Fn(&CircleRow) -> K) {
+    rows.sort_by_key(|c| (space(c), c.role.is_none()));
+}
+
+/// The tag after a host or Front Desk circle's name: label and colour.
+fn role_tag(role: Option<&str>) -> Option<(&'static str, Hsla)> {
+    match role? {
+        "host" => Some(("HOST", SeancePalette::violet())),
+        "front-desk" => Some(("FRONT DESK", gpui::rgb(0xe0b050).into())),
+        _ => None,
+    }
+}
+
 fn active_circles(circles: &[CircleRow], now: u64) -> Vec<CircleRow> {
     let mut active: Vec<CircleRow> = circles
         .iter()
@@ -3059,6 +3073,7 @@ impl SeanceApp {
         };
         let mut rows = self.chat.circles.clone();
         rows.sort_by_key(|c| at(&c.ws));
+        roles_first(&mut rows, |c| at(&c.ws).0);
         rows
     }
 
@@ -3661,6 +3676,17 @@ impl SeanceApp {
                                     .text_color(SeancePalette::text())
                                     .child(c.name.clone()),
                             )
+                            .children(role_tag(c.role.as_deref()).map(|(label, color)| {
+                                div()
+                                    .flex_none()
+                                    .px_1()
+                                    .rounded_sm()
+                                    .text_size(px(9.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .bg(color.opacity(0.18))
+                                    .text_color(color)
+                                    .child(label)
+                            }))
                             .when(c.working, |d| {
                                 d.child(
                                     div()
@@ -5481,6 +5507,33 @@ mod tests {
                 Heat::Orange
             ]
         );
+    }
+
+    #[test]
+    fn role_rows_lead_their_space_and_the_rest_keep_order() {
+        let row = |ws: &str, space: u8, role: Option<&str>| {
+            (
+                space,
+                CircleRow {
+                    ws: ws.into(),
+                    role: role.map(Into::into),
+                    ..Default::default()
+                },
+            )
+        };
+        let all = [
+            row("a", 0, None),
+            row("desk", 0, Some("front-desk")),
+            row("b", 0, None),
+            row("c", 1, None),
+            row("d", 1, None),
+            row("host", 1, Some("host")),
+        ];
+        let space_of = |ws: &str| all.iter().find(|(_, c)| c.ws == ws).unwrap().0;
+        let mut rows: Vec<CircleRow> = all.iter().map(|(_, c)| c.clone()).collect();
+        roles_first(&mut rows, |c| space_of(&c.ws));
+        let got: Vec<&str> = rows.iter().map(|c| c.ws.as_str()).collect();
+        assert_eq!(got, ["desk", "a", "b", "host", "c", "d"]);
     }
 
     #[test]

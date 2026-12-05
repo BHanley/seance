@@ -147,6 +147,9 @@ pub struct CircleRow {
     pub crew: Vec<u32>,
     #[serde(default)]
     pub last: Option<Msg>,
+    /// "host" or "front-desk" from Invoke's hosts file; none off Brian's setup.
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
