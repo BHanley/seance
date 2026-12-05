@@ -228,6 +228,22 @@ fn main() {
         args.get(1).map(String::as_str),
         Some("upgrade") | Some("reload") | Some("daemon-upgrade")
     ) {
+        // From an app on a Mac: the running daemon restarts from its own
+        // plain copy, so refresh that and the Seance Helper it moves into.
+        #[cfg(target_os = "macos")]
+        if let Ok(exe) = std::env::current_exe() {
+            if daemon::local_copy::in_bundle(&exe) {
+                if args.iter().any(|a| a == "--dry-run") {
+                    for line in daemon::local_copy::upgrade_plan(&exe) {
+                        println!("{line}");
+                    }
+                    std::process::exit(0);
+                }
+                if let Err(e) = daemon::local_copy::prepare_upgrade(&exe) {
+                    eprintln!("[seance] could not refresh the daemon copies: {e:#}");
+                }
+            }
+        }
         match daemon::ensure_daemon() {
             Ok(_) => {}
             Err(e) => {
