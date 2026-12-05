@@ -1041,6 +1041,9 @@ pub(super) struct ChatState {
     read_busy: HashSet<String>,
     /// A failed read report is not retried before this.
     read_retry_at: HashMap<String, Instant>,
+    /// Alerts: the other hub's newest alert a read went out for (Invoke
+    /// passes it on). None owes one, as after opening the bell.
+    bridge_read: Option<i64>,
     /// Whether this window was the active one at the last frame.
     window_active: bool,
     /// The header crew's run of moves, while it shows.
@@ -1158,6 +1161,11 @@ impl ChatState {
     /// (sending, got, answered) and a delta of new messages alone would never
     /// say so. A short thread is read whole.
     fn refresh_after(&self, ws: &str) -> Option<i64> {
+        // Alerts is read whole: a delta drops the other hub's alerts (negative
+        // ids) and Invoke sends only its newest again.
+        if ws == ALERTS_WS {
+            return None;
+        }
         let mut ids: Vec<i64> = self
             .threads
             .get(ws)?
@@ -1393,6 +1401,28 @@ fn role_tag(role: Option<&str>) -> Option<(&'static str, Hsla)> {
         "host" => Some(("HOST", SeancePalette::violet())),
         "front-desk" => Some(("FRONT DESK", gpui::rgb(0xe0b050).into())),
         _ => None,
+    }
+}
+
+/// The other hub's newest alert in the open Alerts thread (as its own,
+/// positive id), when a read for it is owed: once after the bell opens
+/// (`sent` None), or while that hub has unread ones past the last read sent.
+/// None on every other thread.
+fn alerts_read_owed(ws: &str, thread: &Thread, sent: Option<i64>) -> Option<i64> {
+    if ws != ALERTS_WS {
+        return None;
+    }
+    let theirs = thread
+        .messages
+        .iter()
+        .filter(|m| m.id < 0)
+        .map(|m| -m.id)
+        .max()
+        .unwrap_or(0);
+    match sent {
+        None => Some(theirs),
+        Some(at) if thread.bridge_unread > 0 && theirs > at => Some(theirs),
+        Some(_) => None,
     }
 }
 
@@ -2183,13 +2213,17 @@ impl SeanceApp {
         let Some(thread) = chat.threads.get(&ws) else {
             return;
         };
-        let Some(newest) = chat.last_id(&ws) else {
+        // The Alerts feed also holds the other hub's alerts, which this hub's
+        // read pointer can't count: opening it, or one of them unread, owes a
+        // read even with nothing new here.
+        let bridged = alerts_read_owed(&ws, thread, chat.bridge_read);
+        let Some(newest) = chat.last_id(&ws).or(bridged.map(|_| 0)) else {
             return;
         };
         let done = thread
             .read
             .max(chat.read_sent.get(&ws).copied().unwrap_or(0));
-        if newest <= done {
+        if newest <= done && bridged.is_none() {
             return;
         }
         chat.read_busy.insert(ws.clone());
@@ -2207,7 +2241,11 @@ impl SeanceApp {
                     // Not while the circle is marked unread: that report is stale.
                     Ok(()) if app.chat.hold_read.as_deref() == Some(ws.as_str()) => {}
                     Ok(()) => {
-                        app.chat.read_sent.insert(ws, newest);
+                        if bridged.is_some() {
+                            app.chat.bridge_read = bridged;
+                        }
+                        let at = app.chat.read_sent.entry(ws).or_default();
+                        *at = (*at).max(newest);
                     }
                     // Not every render: a refusal that never clears would
                     // otherwise run curl each frame.
@@ -2236,6 +2274,10 @@ impl SeanceApp {
         // Selecting a circle again is what reads one marked unread.
         if self.chat.hold_read.as_deref() == Some(ws) {
             self.chat.hold_read = None;
+        }
+        // Opening the bell reads both hubs' alerts.
+        if ws == ALERTS_WS {
+            self.chat.bridge_read = None;
         }
         // The lead's to-do poll follows the selected circle.
         if self.workspaces().iter().any(|w| w == ws) {
@@ -3468,8 +3510,9 @@ impl SeanceApp {
     }
 
     /// The Alerts thread's bell, beside the + as the phone's header has it:
-    /// its unread count in the accent, lit while that thread is open. None
-    /// when Invoke lists no Alerts circle.
+    /// its unread count on a solid badge at the top-right corner, half
+    /// outside the box and clear of the glyph, lit while that thread is
+    /// open. None when Invoke lists no Alerts circle.
     fn chat_alerts_bell(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let alerts = self.chat.circles.iter().find(|c| c.ws == ALERTS_WS)?;
         let on = !self.chat.prs_open && self.chat.selected.as_deref() == Some(ALERTS_WS);
@@ -3479,52 +3522,68 @@ impl SeanceApp {
         } else {
             SeancePalette::text_dim()
         };
+        let bell = div()
+            .id("chat-alerts-bell")
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .border_1()
+            .border_color(if on {
+                SeancePalette::flame()
+            } else {
+                SeancePalette::border()
+            })
+            .bg(if on {
+                SeancePalette::flame_dim().opacity(0.35)
+            } else {
+                SeancePalette::surface()
+            })
+            .cursor_pointer()
+            .hover(|s| s.border_color(SeancePalette::flame_dim()))
+            .tooltip(tip("alerts"))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|_, _, window, cx| sidebar_press_no_select(window, cx)),
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.chat_select(ALERTS_WS, window, cx)))
+            .child(super::sprite::render_bell_icon(1.5, ink));
+        // A sibling after the box, not its child: GPUI draws a box's border
+        // over its children, which showed the border through the badge.
+        let badge = div()
+            .absolute()
+            // Above the glyph's top (6 px down) and no further right than
+            // the row's 4 px gap, or the + would draw over it.
+            .top(px(-8.))
+            .right(px(-4.))
+            .h(px(14.))
+            .min_w(px(14.))
+            .px(px(3.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .map(|d| carve::corners(d, Stock::Full))
+            .bg(Hsla {
+                a: 1.,
+                ..SeancePalette::flame()
+            })
+            .border_1()
+            .border_color(Hsla {
+                a: 1.,
+                ..SeancePalette::bg_elevated()
+            })
+            .text_size(px(9.))
+            .line_height(px(12.))
+            .text_color(SeancePalette::bg())
+            .child(unread.to_string());
         Some(
             div()
-                .id("chat-alerts-bell")
                 .flex_none()
                 .size(px(PLUS_SIZE))
                 .relative()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_md()
-                .border_1()
-                .border_color(if on {
-                    SeancePalette::flame()
-                } else {
-                    SeancePalette::border()
-                })
-                .bg(if on {
-                    SeancePalette::flame_dim().opacity(0.35)
-                } else {
-                    SeancePalette::surface()
-                })
-                .cursor_pointer()
-                .hover(|s| s.border_color(SeancePalette::flame_dim()))
-                .tooltip(tip("alerts"))
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(|_, _, window, cx| sidebar_press_no_select(window, cx)),
-                )
-                .on_click(
-                    cx.listener(|this, _, window, cx| this.chat_select(ALERTS_WS, window, cx)),
-                )
-                .child(super::sprite::render_bell_icon(1.5, ink))
-                .when(unread > 0, |d| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .top(px(-5.))
-                            .right(px(-5.))
-                            .px_1()
-                            .map(|d| carve::corners(d, Stock::Full))
-                            .bg(SeancePalette::flame())
-                            .text_xs()
-                            .text_color(SeancePalette::bg())
-                            .child(unread.to_string()),
-                    )
-                })
+                .child(bell)
+                .when(unread > 0, |d| d.child(badge))
                 .into_any_element(),
         )
     }
@@ -6033,6 +6092,45 @@ mod tests {
         assert_eq!(&got[3..5], ["host lh 2 1 1 false", "-"]);
         // No host or Front Desk: the rail is left as it was.
         assert!(host_rail(&rows[3..], |_| String::new(), &spaces, &folded, |_| true).is_none());
+    }
+
+    #[test]
+    fn the_bell_owes_a_read_on_open_and_for_the_other_hubs_unread() {
+        let msg = |id: i64| Msg {
+            id,
+            ..Default::default()
+        };
+        let thread = |ids: &[i64], bridge_unread: u32| Thread {
+            messages: ids.iter().map(|&id| msg(id)).collect(),
+            bridge_unread,
+            ..Default::default()
+        };
+        // Its alerts arrive as negative ids, older first in time order.
+        let t = thread(&[-7, 3, -9], 0);
+        assert_eq!(alerts_read_owed("alerts", &t, None), Some(9));
+        assert_eq!(alerts_read_owed("alerts", &t, Some(9)), None);
+        // Nothing of the other hub's at all: opening still reads.
+        assert_eq!(alerts_read_owed("alerts", &thread(&[3], 0), None), Some(0));
+        // Unread there, past the last read sent: owed again; not before.
+        let t = thread(&[-7, 3, -9, -12], 1);
+        assert_eq!(alerts_read_owed("alerts", &t, Some(9)), Some(12));
+        assert_eq!(alerts_read_owed("alerts", &t, Some(12)), None);
+        // Any other thread reads as before.
+        assert_eq!(alerts_read_owed("c1", &t, None), None);
+        assert_eq!(alerts_read_owed("m~alerts", &t, None), None);
+    }
+
+    #[test]
+    fn a_merged_alerts_thread_with_negative_ids_parses() {
+        let t: Thread = serde_json::from_str(
+            r#"{"messages":[{"id":-8658,"from":"system","text":"XPS · x","ts":2,"hub":"XPS"},
+                {"id":8230,"from":"system","text":"y","ts":1}],"read":8230,"bridge_unread":1}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (t.messages[0].id, t.messages[1].id, t.bridge_unread),
+            (-8658, 8230, 1)
+        );
     }
 
     #[test]

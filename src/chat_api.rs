@@ -242,6 +242,10 @@ pub struct Thread {
     /// Highest message id already read.
     #[serde(default)]
     pub read: i64,
+    /// Alerts only: how many of the other hub's alerts (negative ids in
+    /// `messages`) are unread there.
+    #[serde(default)]
+    pub bridge_unread: u32,
     /// Claude plan usage, which every thread answer carries.
     #[serde(default)]
     pub usage: Option<Usage>,
