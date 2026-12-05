@@ -1590,11 +1590,13 @@ impl ListItem {
 /// How a row sits in a host group.
 #[derive(Debug, PartialEq)]
 enum Nest {
-    /// The space's host: its name over the row, a fold chevron, a count line.
+    /// The space's host: its name over the row, a count pill and a fold
+    /// chevron. `needs`: kids with unread; `working`: kids at work.
     Host {
         space: String,
         kids: usize,
         needs: usize,
+        working: usize,
         open: bool,
     },
     /// A circle under the host; the flag marks the last one.
@@ -1617,6 +1619,7 @@ fn host_rail(
     space_of: impl Fn(&str) -> String,
     spaces: &[(String, String)],
     folded: &std::collections::BTreeSet<String>,
+    is_working: impl Fn(&CircleRow) -> bool,
 ) -> Option<Vec<ListItem>> {
     if !host_mode(rows) {
         return None;
@@ -1667,6 +1670,7 @@ fn host_rail(
                 space: name.clone(),
                 kids: kids.len(),
                 needs: kids.iter().filter(|c| c.unread > 0).count(),
+                working: kids.iter().filter(|c| is_working(c)).count(),
                 open,
             },
         ));
@@ -3146,10 +3150,16 @@ impl SeanceApp {
                 || self.chat_status_line(ws).is_some()
                 || !self.chat.threads.contains_key(ws)
         });
+        // A host in view with circles at work dances and wears orbiting
+        // sparks, on the dance timer too.
+        let busy_host = items.iter().enumerate().any(|(i, item)| {
+            seen.contains(&i)
+                && matches!(item, ListItem::Nested(_, Nest::Host { working, .. }) if *working > 0)
+        });
         self.chat.frames = chat_frames(
             crew,
             party,
-            !self.chat.list_dancing.is_empty(),
+            !self.chat.list_dancing.is_empty() || busy_host,
             waiting,
             self.chat.window_active,
         );
@@ -3311,6 +3321,7 @@ impl SeanceApp {
             space_of,
             &named,
             &self.subs_pref.hosts_folded,
+            |c| self.circle_dancing(&c.ws, c.working),
         ) {
             return rail;
         }
@@ -3759,6 +3770,10 @@ impl SeanceApp {
         };
         let host = matches!(nest, Some(Nest::Host { .. }));
         let kid = matches!(nest, Some(Nest::Kid(_)));
+        let busy = match nest {
+            Some(Nest::Host { working, .. }) => working,
+            _ => 0,
+        };
         div()
             .id(SharedString::from(format!("chat-circle-{}", c.ws)))
             .flex_none()
@@ -3860,29 +3875,56 @@ impl SeanceApp {
                     .flex_none()
                     .self_start()
                     .when(!host && c.role.as_deref() != Some("front-desk"), |d| {
-                        d.child(self.chat_row_creature(c))
+                        d.child(self.chat_row_creature(c, false))
                     })
                     .when(host || c.role.as_deref() == Some("front-desk"), |d| {
                         // A round ring in the tag's colour, with a faint glow.
                         let color = role_tag(c.role.as_deref()).map_or(guide, |t| t.1);
-                        d.mt(px(-4.)).mx(px(-1.)).child(
+                        // One spark per working kid rides the ring, a turn
+                        // every 2.7 s, spread evenly.
+                        let turn = (now_ms() % 2700) as f32 / 2700.;
+                        let sparks = (0..busy).map(|i| {
+                            let a = std::f32::consts::TAU * (turn + i as f32 / busy as f32)
+                                - std::f32::consts::FRAC_PI_2;
+                            let (r, s) = (16., 5.5);
                             div()
-                                .size(px(32.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
+                                .absolute()
+                                .left(px(16. + r * a.cos() - s / 2.))
+                                .top(px(16. + r * a.sin() - s / 2.))
+                                .size(px(s))
                                 .rounded_full()
-                                .border(px(1.25))
-                                .border_color(color)
+                                .bg(gpui::rgb(0xf4ecff))
                                 .shadow(vec![BoxShadow {
-                                    color: color.opacity(0.33),
+                                    color: color.opacity(0.9),
                                     offset: gpui::point(px(0.), px(0.)),
-                                    blur_radius: px(9.),
-                                    spread_radius: px(2.),
+                                    blur_radius: px(5.),
+                                    spread_radius: px(1.),
                                     inset: false,
                                 }])
-                                .child(self.chat_row_creature(c)),
-                        )
+                        });
+                        // Sparks after the ring, so they paint over its line.
+                        d.mt(px(-4.))
+                            .mx(px(-1.))
+                            .relative()
+                            .child(
+                                div()
+                                    .size(px(32.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .border(px(1.25))
+                                    .border_color(color)
+                                    .shadow(vec![BoxShadow {
+                                        color: color.opacity(0.33),
+                                        offset: gpui::point(px(0.), px(0.)),
+                                        blur_radius: px(9.),
+                                        spread_radius: px(2.),
+                                        inset: false,
+                                    }])
+                                    .child(self.chat_row_creature(c, busy > 0)),
+                            )
+                            .children(sparks)
                     }),
             )
             .child(
@@ -3907,6 +3949,7 @@ impl SeanceApp {
                             .gap_2()
                             .child(
                                 div()
+                                    .min_w_0()
                                     .truncate()
                                     .text_sm()
                                     .text_color(SeancePalette::text())
@@ -3954,47 +3997,67 @@ impl SeanceApp {
                             .truncate()
                             .text_xs()
                             .text_color(SeancePalette::text_faint())
-                            .child(c.last.as_ref().map(preview).unwrap_or_default()),
-                    )
-                    .children(match &nest {
-                        Some(Nest::Host { kids, needs, .. }) => Some(
-                            div()
-                                .flex()
-                                .text_xs()
-                                .text_color(SeancePalette::text_faint())
-                                .child(format!(
-                                    "{kids} circle{}",
-                                    if *kids == 1 { "" } else { "s" }
-                                ))
-                                .children((*needs > 0).then(|| {
-                                    div()
-                                        .text_color(SeancePalette::violet())
-                                        .child(format!(" · {needs} needs you"))
-                                })),
-                        ),
-                        _ => None,
-                    }),
+                            .child(match &c.last {
+                                Some(m) => preview(m),
+                                None if host => "No messages yet".to_string(),
+                                None => String::new(),
+                            }),
+                    ),
             )
             .when_some(
                 match nest {
-                    Some(Nest::Host { open, .. }) => Some(open),
+                    Some(Nest::Host {
+                        kids, needs, open, ..
+                    }) => Some((kids, needs, open)),
                     _ => None,
                 },
-                |d, open| {
+                |d, (kids, needs, open)| {
                     let host_ws = c.ws.clone();
+                    // The count pill, a violet dot on it while a kid has
+                    // unread; centred on the row, so level with the name.
+                    let pill = (kids > 0).then(|| {
+                        div()
+                            .relative()
+                            .px(px(5.))
+                            .rounded_full()
+                            .bg(SeancePalette::surface())
+                            .text_size(px(11.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(SeancePalette::text_faint())
+                            .child(kids.to_string())
+                            .when(needs > 0, |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(-3.))
+                                        .right(px(-3.))
+                                        .size(px(7.))
+                                        .rounded_full()
+                                        .border(px(1.5))
+                                        .border_color(SeancePalette::bg_elevated())
+                                        .bg(SeancePalette::violet()),
+                                )
+                            })
+                    });
                     d.child(
                         div()
-                            .id(SharedString::from(format!("chat-fold-{host_ws}")))
                             .flex_none()
-                            .self_start()
-                            .px_1()
-                            .text_color(SeancePalette::text_faint())
-                            .child(if open { "⌄" } else { "›" })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                // The row's own click would select the circle.
-                                cx.stop_propagation();
-                                this.chat_toggle_host(&host_ws, cx);
-                            })),
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .children(pill)
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("chat-fold-{host_ws}")))
+                                    .px_1()
+                                    .text_color(SeancePalette::text_faint())
+                                    .child(if open { "⌄" } else { "›" })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        // The row's own click would select the circle.
+                                        cx.stop_propagation();
+                                        this.chat_toggle_host(&host_ws, cx);
+                                    })),
+                            ),
                     )
                 },
             )
@@ -4157,7 +4220,8 @@ impl SeanceApp {
     }
 
     /// A list row's creature, or its crew while two or more dance in view.
-    fn chat_row_creature(&self, c: &CircleRow) -> AnyElement {
+    /// `calm`: a host whose circles work, and it doesn't, dances slowly.
+    fn chat_row_creature(&self, c: &CircleRow, calm: bool) -> AnyElement {
         let sprite = super::sprite::for_circle(&c.ws);
         let slot = div().flex_none().w(px(30.)).flex().justify_center();
         // Needs-you wins: no crew and no dance while a pane asks for the human.
@@ -4178,12 +4242,13 @@ impl SeanceApp {
                     ))
                     .into_any_element();
             }
+            let dancing = self.circle_dancing(&c.ws, c.working);
             return slot
-                .child(super::sprite::render(
-                    &sprite,
-                    2.,
-                    self.circle_dancing(&c.ws, c.working),
-                ))
+                .child(if calm && !dancing && !needs {
+                    super::sprite::render_calm(&sprite, 2.)
+                } else {
+                    super::sprite::render(&sprite, 2., dancing)
+                })
                 .into_any_element();
         };
         let cuts = super::sprite::crew_at(&c.crew, dance, now_ms());
@@ -5818,19 +5883,21 @@ mod tests {
 
     #[test]
     fn host_rail_pins_then_nests_kids_under_their_space_host() {
-        let row = |ws: &str, role: Option<&str>, unread: u32| CircleRow {
+        let row = |ws: &str, role: Option<&str>, unread: u32, working: bool| CircleRow {
             ws: ws.into(),
             role: role.map(Into::into),
             unread,
+            working,
             ..Default::default()
         };
+        // The Front Desk works too, but it is pinned, never a host.
         let rows = [
-            row("desk", Some("front-desk"), 0),
-            row("m~vigil", None, 0),
-            row("lh", Some("host"), 0),
-            row("a", None, 1),
-            row("b", None, 0),
-            row("loose", None, 0),
+            row("desk", Some("front-desk"), 0, true),
+            row("m~vigil", None, 0, false),
+            row("lh", Some("host"), 0, false),
+            row("a", None, 1, false),
+            row("b", None, 0, true),
+            row("loose", None, 0, false),
         ];
         let space_of = |ws: &str| match ws {
             "lh" | "a" | "b" => "lvl".to_string(),
@@ -5845,7 +5912,7 @@ mod tests {
         ];
         let mut folded = std::collections::BTreeSet::new();
         let shape = |folded: &_| -> Vec<String> {
-            host_rail(&rows, space_of, &spaces, folded)
+            host_rail(&rows, space_of, &spaces, folded, |c| c.working)
                 .unwrap()
                 .iter()
                 .map(|i| match i {
@@ -5853,10 +5920,14 @@ mod tests {
                     ListItem::Nested(
                         c,
                         Nest::Host {
-                            kids, needs, open, ..
+                            kids,
+                            needs,
+                            working,
+                            open,
+                            ..
                         },
                     ) => {
-                        format!("host {} {kids} {needs} {open}", c.ws)
+                        format!("host {} {kids} {needs} {working} {open}", c.ws)
                     }
                     ListItem::Nested(c, Nest::Kid(last)) => format!("kid {} {last}", c.ws),
                     ListItem::Rule => "-".into(),
@@ -5871,7 +5942,7 @@ mod tests {
                 "desk",
                 "m~vigil",
                 "-",
-                "host lh 2 1 true",
+                "host lh 2 1 1 true",
                 "kid a false",
                 "kid b true",
                 "-",
@@ -5882,9 +5953,10 @@ mod tests {
         );
         folded.insert("lh".to_string());
         let got = shape(&folded);
-        assert_eq!(&got[3..5], ["host lh 2 1 false", "-"]);
+        // Folded: the kids hide but still count, working ones too.
+        assert_eq!(&got[3..5], ["host lh 2 1 1 false", "-"]);
         // No host or Front Desk: the rail is left as it was.
-        assert!(host_rail(&rows[3..], |_| String::new(), &spaces, &folded).is_none());
+        assert!(host_rail(&rows[3..], |_| String::new(), &spaces, &folded, |_| true).is_none());
     }
 
     #[test]
