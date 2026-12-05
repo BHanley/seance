@@ -201,6 +201,36 @@ if [[ -n "${SEANCE_SIGN_IDENTITY:-}" ]]; then
   # out of here by the app. Same identifier and requirement as the app.
   cp "$BIN" "$APP/Contents/Resources/seance-daemon"
   sign_one "$APP/Contents/Resources/seance-daemon" "$BUNDLE_ID"
+  # Seance Helper: the daemon's own small app (no Dock icon), so macOS keys
+  # its Screen Recording grant by a steady id and signature instead of a
+  # path that changes each version. The app copies it out whole and runs the
+  # daemon from that copy (src/daemon/local_copy.rs). Signed before the app.
+  HELPER="$APP/Contents/Helpers/Seance Helper.app"
+  HELPER_ID="$BUNDLE_ID.helper"
+  mkdir -p "$HELPER/Contents/MacOS" "$HELPER/Contents/Resources"
+  cp "$BIN" "$HELPER/Contents/MacOS/seance"
+  cp "$APP/Contents/Resources/seance.icns" "$HELPER/Contents/Resources/seance.icns"
+  printf 'APPL????' > "$HELPER/Contents/PkgInfo"
+  cat > "$HELPER/Contents/Info.plist" <<HPLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>              <string>Seance Helper</string>
+  <key>CFBundleDisplayName</key>       <string>Seance Helper</string>
+  <key>CFBundleIdentifier</key>        <string>$HELPER_ID</string>
+  <key>CFBundleExecutable</key>        <string>seance</string>
+  <key>CFBundleIconFile</key>          <string>seance</string>
+  <key>CFBundlePackageType</key>       <string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key>           <string>$VERSION</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>LSMinimumSystemVersion</key>    <string>11.0</string>
+  <key>LSUIElement</key>               <true/>
+</dict>
+</plist>
+HPLIST
+  sign_one "$HELPER" "$HELPER_ID"
   sign_one "$APP" "$BUNDLE_ID"
   codesign --verify --deep --strict "$APP"
   codesign -d -r- "$APP" 2>&1 | sed -n 's/^# //p' | sed 's/^/  /'

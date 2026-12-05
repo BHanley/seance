@@ -7,6 +7,13 @@
 //!
 //! Only the current and the previous copy are kept. An older copy goes once
 //! no process runs from it.
+//!
+//! A signed build also carries `Contents/Helpers/Seance Helper.app`, a bundle
+//! around the same binary with its own steady identity
+//! (`xyz.ham.seance.helper`). The daemon then runs from a copy of that bundle
+//! in `helper/<version>/`, so a Screen Recording grant given to "Seance
+//! Helper" once survives every update: macOS keys a bare binary by its path,
+//! which changes each version, but a bundle by its id and signature.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -17,15 +24,32 @@ const PREFIX: &str = "seance-";
 /// The copy for this version, and the one before it (a daemon from the old
 /// version may still be running until sessions are restarted).
 const KEEP: usize = 2;
+/// The helper bundle's folder name, inside the app and in each version folder.
+pub const HELPER_APP: &str = "Seance Helper.app";
 
 /// File name of the copy for `version`.
 pub fn copy_name(version: &str) -> String {
     format!("{PREFIX}{version}")
 }
 
-/// Is `exe` the main binary of a `.app` bundle?
+/// Is `exe` the main binary of Seance's `.app`? The helper bundle is not: it
+/// is already the daemon's copy, so it never copies itself again and is never
+/// taken for the app to update.
 pub fn in_bundle(exe: &Path) -> bool {
-    exe.to_string_lossy().contains(".app/Contents/MacOS/")
+    let p = exe.to_string_lossy();
+    p.contains(".app/Contents/MacOS/") && !p.contains(&format!("/{HELPER_APP}/"))
+}
+
+/// The helper bundle inside the app `exe` runs from, when the build has one
+/// (signed builds); older and ad-hoc builds have none.
+pub fn helper_source(exe: &Path) -> Option<PathBuf> {
+    let bundle = exe.parent()?.parent()?.join("Helpers").join(HELPER_APP);
+    helper_exe(&bundle).is_file().then_some(bundle)
+}
+
+/// The binary inside a helper bundle.
+pub fn helper_exe(bundle: &Path) -> PathBuf {
+    bundle.join("Contents/MacOS/seance")
 }
 
 /// The version a copy's file name carries; none for anything else in the
@@ -38,6 +62,17 @@ fn version_of(name: &str) -> Option<&str> {
 /// Which of `names` (the folder's files) to remove: everything but `current`
 /// and the newest other version.
 pub fn prune_plan(names: &[String], current: &str) -> Vec<String> {
+    prune_by(names, current, version_of)
+}
+
+/// The same for the helper folder, whose entries are bare version names.
+pub fn prune_versions(names: &[String], current: &str) -> Vec<String> {
+    prune_by(names, current, |n| {
+        crate::update::parse_version(n).map(|_| n)
+    })
+}
+
+fn prune_by(names: &[String], current: &str, version_of: fn(&str) -> Option<&str>) -> Vec<String> {
     let mut others: Vec<(Vec<u64>, &String)> = names
         .iter()
         .filter_map(|n| {
@@ -172,6 +207,66 @@ fn link_cli(dest: &Path) {
     let _ = std::os::unix::fs::symlink(dest, &link);
 }
 
+/// Copy the helper bundle whole (`ditto` keeps its signature) to `dest`,
+/// through a temp name. A bundle already there moves aside first; a daemon
+/// running from it keeps its open binary.
+fn install_bundle(src: &Path, dest: &Path) -> Result<()> {
+    let dir = dest.parent().context("helper folder")?;
+    std::fs::create_dir_all(dir)?;
+    let pid = std::process::id();
+    let (tmp, old) = (
+        dir.join(format!(".tmp-{pid}")),
+        dir.join(format!(".old-{pid}")),
+    );
+    let _ = std::fs::remove_dir_all(&tmp);
+    let ok = std::process::Command::new("ditto")
+        .arg(src)
+        .arg(&tmp)
+        .status()
+        .is_ok_and(|s| s.success());
+    anyhow::ensure!(ok, "ditto {} failed", src.display());
+    if dest.exists() {
+        std::fs::rename(dest, &old)?;
+    }
+    std::fs::rename(&tmp, dest).with_context(|| format!("rename to {}", dest.display()))?;
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
+}
+
+/// Is the bundle at `dest` the same build as `src`? The binary carries the
+/// signature, Info.plist the identity.
+fn same_bundle(src: &Path, dest: &Path) -> bool {
+    same_bytes(&helper_exe(src), &helper_exe(dest))
+        && same_bytes(
+            &src.join("Contents/Info.plist"),
+            &dest.join("Contents/Info.plist"),
+        )
+}
+
+fn ensure_helper(src: &Path) -> Result<PathBuf> {
+    let root = bin_dir()
+        .and_then(|b| Some(b.parent()?.join("helper")))
+        .context("no home folder")?;
+    let version = env!("CARGO_PKG_VERSION");
+    let dest = root.join(version).join(HELPER_APP);
+    if !(helper_exe(&dest).is_file() && same_bundle(src, &dest)) {
+        install_bundle(src, &dest)?;
+    }
+    let exe = helper_exe(&dest);
+    link_cli(&exe);
+    let names: Vec<String> = std::fs::read_dir(&root)?
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    for old in prune_versions(&names, version) {
+        let path = root.join(old);
+        if !in_use(&helper_exe(&path.join(HELPER_APP))) {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+    Ok(exe)
+}
+
 fn bin_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
     Some(PathBuf::from(home).join("Library/Application Support/Seance/bin"))
@@ -189,6 +284,14 @@ pub fn local_exe() -> Result<PathBuf> {
     // Invoke (the phone chat) is carried inside the app: unpack it beside the
     // daemon copy so the app itself is never what runs.
     crate::invoke::stage_from_bundle(&exe);
+    if let Some(helper) = helper_source(&exe) {
+        match ensure_helper(&helper) {
+            Ok(copy) => return Ok(copy),
+            Err(e) => {
+                eprintln!("[seance] could not set up Seance Helper, using the plain copy: {e:#}")
+            }
+        }
+    }
     match ensure_copy(&exe) {
         Ok(copy) => Ok(copy),
         Err(e) => {
@@ -274,6 +377,68 @@ mod tests {
             "/Users/a/Seance 2.app/Contents/MacOS/seance"
         )));
         assert!(!in_bundle(Path::new("/Users/a/work/target/release/seance")));
+    }
+
+    #[test]
+    fn the_helper_never_copies_itself_again() {
+        // Run from its own copy, or from inside the app: never "the app".
+        assert!(!in_bundle(Path::new(
+            "/Users/a/Library/Application Support/Seance/helper/0.28.35/Seance Helper.app/Contents/MacOS/seance"
+        )));
+        assert!(!in_bundle(Path::new(
+            "/Applications/Seance.app/Contents/Helpers/Seance Helper.app/Contents/MacOS/seance"
+        )));
+    }
+
+    #[test]
+    fn the_helper_is_found_only_when_the_app_carries_one() {
+        let d = std::env::temp_dir().join(format!("seance-helper-src-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let exe = d.join("Seance.app/Contents/MacOS/seance");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"main").unwrap();
+        assert_eq!(helper_source(&exe), None);
+        let bundle = d.join("Seance.app/Contents/Helpers").join(HELPER_APP);
+        // A folder without the binary does not count.
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        assert_eq!(helper_source(&exe), None);
+        std::fs::write(helper_exe(&bundle), b"daemon").unwrap();
+        assert_eq!(helper_source(&exe), Some(bundle));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn helper_versions_keep_current_and_previous() {
+        let all = names(&["0.28.34", "0.28.35", "0.28.33", ".tmp-12", "notes"]);
+        assert_eq!(prune_versions(&all, "0.28.35"), ["0.28.33"]);
+        // An older app dragged back in keeps the newer folder.
+        let all = names(&["0.28.36", "0.28.35", "0.28.34"]);
+        assert_eq!(prune_versions(&all, "0.28.35"), ["0.28.34"]);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_helper_bundle_is_installed_whole_and_a_changed_build_replaces_it() {
+        let d = std::env::temp_dir().join(format!("seance-helper-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let src = d.join("src").join(HELPER_APP);
+        std::fs::create_dir_all(src.join("Contents/MacOS")).unwrap();
+        std::fs::write(src.join("Contents/Info.plist"), b"plist").unwrap();
+        std::fs::write(helper_exe(&src), b"build one").unwrap();
+        let dest = d.join("helper/9.9.9").join(HELPER_APP);
+        install_bundle(&src, &dest).unwrap();
+        assert!(same_bundle(&src, &dest));
+        std::fs::write(helper_exe(&src), b"build two").unwrap();
+        assert!(!same_bundle(&src, &dest));
+        install_bundle(&src, &dest).unwrap();
+        assert!(same_bundle(&src, &dest));
+        // Only the bundle is left: no temp or old folder.
+        let left: Vec<_> = std::fs::read_dir(d.join("helper/9.9.9"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert_eq!(left.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
