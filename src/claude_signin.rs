@@ -40,13 +40,66 @@ fn pick_claude(
     home: &Path,
     exists: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
-    shell_path
+    claude_candidates(shell_path, home, exists)
+        .into_iter()
+        .next()
+}
+
+/// Every `claude` that exists, in `pick_claude`'s order, each once.
+fn claude_candidates(
+    shell_path: Option<&str>,
+    home: &Path,
+    exists: impl Fn(&Path) -> bool,
+) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for p in shell_path
         .into_iter()
         .flat_map(|p| p.split(':'))
         .filter(|d| d.starts_with('/'))
         .map(|d| Path::new(d).join("claude"))
         .chain(fallback_paths(home))
-        .find(|p| exists(p))
+    {
+        if exists(&p) && !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Ask each candidate in turn. A signed-in answer wins, else the first
+/// readable signed-out one. A candidate with no readable answer (a mise shim
+/// with no version set prints only an error) is skipped and listed with why.
+/// No readable answer at all is None: a failed check never means signed out.
+fn ask_candidates(
+    candidates: &[PathBuf],
+    ask: impl Fn(&Path) -> Result<Status, String>,
+) -> (Option<(PathBuf, Status)>, Vec<String>) {
+    let (mut signed_out, mut skipped) = (None, Vec::new());
+    for c in candidates {
+        match ask(c) {
+            Ok(s) if s.logged_in => return (Some((c.clone(), s)), skipped),
+            Ok(s) => {
+                signed_out.get_or_insert((c.clone(), s));
+            }
+            Err(why) => skipped.push(format!("{} ({why})", c.display())),
+        }
+    }
+    (signed_out, skipped)
+}
+
+/// The sign-in as this Mac's Claude reports it, plus the candidates skipped.
+pub(crate) fn check_signin() -> (Option<(PathBuf, Status)>, Vec<String>) {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return (None, Vec::new());
+    };
+    let shell = login_shell_path();
+    let cands = claude_candidates(shell.as_deref(), &home, |p| p.is_file());
+    ask_candidates(&cands, |c| {
+        let mut cmd = Command::new(c);
+        cmd.args(["auth", "status", "--json"]);
+        let (out, code) = capture_code(cmd, Duration::from_secs(10)).ok_or("no answer in 10s")?;
+        parse_status(&out).ok_or_else(|| format!("exit {code:?}, no loggedIn in its output"))
+    })
 }
 
 /// The PATH of the user's login shell. Interactive too (`-lic`), so what
@@ -222,7 +275,12 @@ pub fn expiry_notice(status: &Status) -> Option<Notice> {
 }
 
 /// Run `cmd` and return its stdout, or None if it didn't finish in `limit`.
-pub(crate) fn capture(mut cmd: Command, limit: Duration) -> Option<String> {
+pub(crate) fn capture(cmd: Command, limit: Duration) -> Option<String> {
+    capture_code(cmd, limit).map(|(out, _)| out)
+}
+
+/// `capture`, plus the exit code.
+fn capture_code(mut cmd: Command, limit: Duration) -> Option<(String, Option<i32>)> {
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -238,9 +296,9 @@ pub(crate) fn capture(mut cmd: Command, limit: Duration) -> Option<String> {
         buf
     });
     let deadline = Instant::now() + limit;
-    loop {
+    let code = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(st)) => break st.code(),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(40)),
             _ => {
                 let _ = child.kill();
@@ -248,8 +306,8 @@ pub(crate) fn capture(mut cmd: Command, limit: Duration) -> Option<String> {
                 return None;
             }
         }
-    }
-    reader.join().ok()
+    };
+    Some((reader.join().ok()?, code))
 }
 
 /// `claude auth status --json`, read. None when it can't be asked or read.
@@ -653,6 +711,52 @@ mod tests {
         );
         // Relative PATH entries are ignored; nothing anywhere is None.
         assert_eq!(pick_claude(Some("bin:.:"), home, has(&[])), None);
+    }
+
+    #[test]
+    fn an_erroring_claude_is_skipped_and_no_readable_answer_shows_no_card() {
+        let shim = PathBuf::from("/mise/shims/claude");
+        let native = PathBuf::from("/me/.local/bin/claude");
+        let st = |logged_in| Status {
+            logged_in,
+            email: None,
+            expires_at: None,
+        };
+        let shim_err = || Err::<Status, _>("exit Some(1), no loggedIn in its output".to_string());
+        // The shim errors; the next claude answers signed in, and no card.
+        let (found, skipped) = ask_candidates(&[shim.clone(), native.clone()], |p| {
+            if p == shim {
+                shim_err()
+            } else {
+                Ok(st(true))
+            }
+        });
+        assert_eq!(found, Some((native.clone(), st(true))));
+        assert_eq!(skipped.len(), 1);
+        assert!(skipped[0].starts_with("/mise/shims/claude (exit Some(1)"));
+        assert_eq!(found.and_then(|(_, s)| expiry_notice(&s)), None);
+        // A signed-in answer beats an earlier signed-out one.
+        let (found, _) = ask_candidates(&[shim.clone(), native.clone()], |p| Ok(st(p == native)));
+        assert_eq!(found, Some((native.clone(), st(true))));
+        // Every one signed out: the card's answer.
+        let (found, _) = ask_candidates(&[shim.clone(), native.clone()], |_| Ok(st(false)));
+        assert_eq!(
+            found.and_then(|(_, s)| expiry_notice(&s)),
+            Some(Notice::Expired)
+        );
+        // Nothing readable anywhere: no answer, so no card.
+        let (found, skipped) = ask_candidates(&[shim.clone(), native], |_| shim_err());
+        assert_eq!((found, skipped.len()), (None, 2));
+        // The order matches pick_claude's, each path once.
+        let c = claude_candidates(Some("/a:/a:/b"), Path::new("/h"), |_| true);
+        assert_eq!(
+            c[..3],
+            [
+                PathBuf::from("/a/claude"),
+                "/b/claude".into(),
+                "/h/.local/bin/claude".into()
+            ]
+        );
     }
 
     /// What the login really printed (link shortened), OSC-8 and all.

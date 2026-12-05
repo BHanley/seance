@@ -517,23 +517,24 @@ impl SeanceApp {
                 let read = cx
                     .background_executor()
                     .spawn(async {
-                        let claude = signin::find_claude()?;
-                        let status = signin::fetch_status(&claude)?;
+                        let (found, skipped) = signin::check_signin();
+                        let (claude, status) = found?;
                         signin::expiry_notice(&status)?;
                         // Look again before a card goes up; an unread second look keeps the first.
-                        let status = signin::fetch_status(&claude).unwrap_or(status);
-                        signin::expiry_notice(&status).map(|n| (n, claude, status))
+                        let (claude, status) = signin::check_signin().0.unwrap_or((claude, status));
+                        signin::expiry_notice(&status).map(|n| (n, claude, status, skipped))
                     })
                     .await;
                 if this
                     .update(cx, |this, cx| {
-                        if let Some((_, claude, s)) = &read {
+                        if let Some((_, claude, s, skipped)) = &read {
                             if this.signin.notice.is_none() || this.signin.dismissed {
                                 eprintln!(
-                                    "[seance gui] sign-in card raised: claude={} loggedIn={} loginExpiresAt={:?}",
+                                    "[seance gui] sign-in card raised: claude={} loggedIn={} loginExpiresAt={:?} skipped={:?}",
                                     claude.display(),
                                     s.logged_in,
-                                    s.expires_at
+                                    s.expires_at,
+                                    skipped
                                 );
                             }
                         }
@@ -569,7 +570,7 @@ impl SeanceApp {
         cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| {
             let fresh = cx
                 .background_executor()
-                .spawn(async { signin::find_claude().and_then(|c| signin::fetch_status(&c)) })
+                .spawn(async { signin::check_signin().0.map(|(_, s)| s) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let old = this.signin.notice;
