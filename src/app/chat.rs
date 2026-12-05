@@ -3916,10 +3916,11 @@ impl SeanceApp {
                                     .border(px(1.25))
                                     .border_color(color)
                                     .shadow(vec![BoxShadow {
-                                        color: color.opacity(0.33),
+                                        // A third softer than first built, to read like the phone.
+                                        color: color.opacity(0.22),
                                         offset: gpui::point(px(0.), px(0.)),
-                                        blur_radius: px(9.),
-                                        spread_radius: px(2.),
+                                        blur_radius: px(6.),
+                                        spread_radius: px(1.3),
                                         inset: false,
                                     }])
                                     .child(self.chat_row_creature(c, busy > 0)),
