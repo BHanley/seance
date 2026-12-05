@@ -17,6 +17,102 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.36] — 2026-12-05
+
+### Changed
+- Chat rail bell: solid badge at the corner; opening it marks both hubs' alerts read
+- Chat rail: one alerts bell at the top instead of alert rows; XPS circles can move into this hub's spaces
+- Chat rail: a nested circle's tick reaches 2 px from its creature, as in the picked mock
+- Chat rail: host glow ring a third softer, to read like the phone
+- Chat rail: host count pill, No messages yet, hosts dance calmly and sparks orbit while their circles work
+- Chat rail: no FRONT DESK tag beside the Front Desk's name; its amber ring stays
+- Chat rail: hosts head their space, their circles nest under them; glow ring; hosts fold
+- Sign-in card: only when signed out, no expires-soon notice; log each time it goes up
+- Sign-in card: look again before showing it, and on arriving in Chat, so a login Claude renewed drops it
+- Chat rail: active_circles keeps its own doc comment
+- Chat rail: HOST and FRONT DESK tags after the name, those rows first in their space
+- Merge follow-up: one copy of the unsent-text test (both lines had it), rustfmt on chat.rs
+- Chat: Cmd+L puts the caret in the composer, at the end
+- Chat: Cmd+L puts the caret in the composer, at the end
+- Chat: the other hub's circles get the tasks chip, search hits and forward across hubs
+- Chat: the PRs in flight icon a size down (1.5 pt cells, still crisp)
+- Chat: the PRs in flight row wears a scroll on feathered wings instead of the letters PR
+- Chat: banish comment says what it does now
+- Chat: the other hub's circles act like this hub's: moves go through Invoke, banish picks the right hub
+- Chat: a long alert wraps inside the thread column instead of running past both edges
+- Chat: each circle keeps its own unsent text; switching parks it, a failed send goes back to its circle's box
+- Chat: right-click a PR in PRs in flight to open it in its circle, the link typed and not sent
+- Chat: a "PRs in flight" row atop the circle list, opening Brian's open PRs by circle
+- Spot a signed-out Claude: the Mac hub checks every 30 minutes, a corner card names the machine with Sign in, one Chat alert per sign-out
+- Closing a pane never blocks the daemon on its child's exit
+- Chat: the files button counts minimized files and brings them back to the panel
+- Chat: Brian's own time and ticks use the text color on his violet bubble
+- Chat: draw Invoke's own flame while a thread loads; lay answer pills out in rows by hand
+- Chat: show the working dots while a thread loads
+- Chat: keep a choice button as wide as its words
+- Chat: file a Mac circle under its space by its plain slug
+- Chat: choice pills go back side by side, one line each, so gpui's last-text-measure rule cannot leave a row short
+- Banish routes by row only when this Mac runs its own hub (not a tunnel client)
+- Chat: choice pills stack one to a line, circle creatures sit level with the name, banish acts on the hub a row lives on
+- A personal Seance starts and unpacks its own Invoke, so the Invoke it reads for Chat can bridge to this hub
+- New circle dialog: body sizes to its content and is left out on step 1
+- New circle dialog: the issue list keeps its height so the body scrolls on a short window
+- New circle dialog: cards equal width, rows wrap or truncate inside the card, footer stays
+- New circle dialog: review fixes (focus, single send, link without gh, stale answers, chords)
+- New circle dialog: Personal or Work, an issue for Work, a name, then Create
+- Tests and the web bundle use made-up names
+- Chat: dragging a circle works. Dropping on a row reorders or moves it across spaces
+- Mac bundle records the commit it was built from in Resources/build-commit
+- Chat: Copy in a bubble's menu copies the selected text when there is one
+- Links open on cmd+click on macOS (ctrl+click there is right-click)
+- Pane header prompts dropdown: send saved prompts, {} asks for a value, add/edit/delete in place
+- Chat and Stage can banish circles and spaces: Classic's two-click arm, reached from the menus
+- Sign-in card: no stale expired notice after signing in, no card right after Not now, one download folder per try, and the corner check runs on thin clients too
+- Sign in again: a corner card in Chat when the Claude sign-in is about to expire or has, running the in-app sign-in (install, login, paste code)
+- Fresh installs open in Chat: it is the layout when none is saved
+- Theme and picker lists fit the window and scroll, opening on the ticked row
+- One shared rule for a circle's working and waiting (seance-core circle_state)
+- Chat choice chips wrap long answers inside the thread column
+- Setup kit: Design sheets switch writes Invoke's sheets flag and a starter skill
+- Setup kit: first-run tiles, Set up your Claude checklist, Make it yours hub
+- Right and middle clicks no longer open links in Chat bubbles or file markdown
+- Font menu: Inter, Atkinson Hyperlegible, IBM Plex Sans, JetBrains Mono or System for the UI font
+- Four plain themes: Plain Dark, Plain Light, Paper, High Contrast
+- Chat status line: smaller text, as the other faint lines
+- Chat: a status line under the open thread, as Invoke has
+- Chat waiting hint says simmering
+- Chat waiting look: brewing hint, dots cycle 1 to 3 and a bit bigger
+- Chat: an ember and thinking dots on a circle waiting on background work
+- One shared header for Chat, Classic and Stage, with a square + menu for new circles and spaces
+- Seance menu: separators between asking, setup and leaving
+- Seance Custom: a built-in helper circle, feature-request command, Custom... opens the helper
+- ctl wait scopes its Brief to the waited pane's circle and polls at 2 s; the GUI task poll runs fast only where it can be seen
+- Seance menu: Suggest a Change… opens a feature request with the running version filled in
+- Chat and Stage make spaces and circles; Chat moves circles between spaces
+- Only this user's GUIs count as another window; bench script cleans up its daemon
+- Panes do not resize while every circle's panes share one grid
+- Rail and main column draw as their own cached views
+- Redraw bench: headless draw-cost harness against a throwaway daemon
+- Redraw cadence follows what a window draw costs and whether the window is in front
+- A reply that quotes a dialog above Claude's normal input box is idle, not needs-you
+- Circle creatures dance when any pane in the circle is mid-turn; needs-you wins
+- Lead Reply Sound menu: Thump (default), Gloop, Glass, Pop, Custom, None; preview on pick; no restart
+- Chat: side panel shows only the open chat's circle files, with a per-circle files button
+- Messages land on a pane another agent owns: the owner check held tells until a human keystroke
+- Invoke list: spaces with nothing to show stay out (Brian: remove the empty ones)
+- Invoke alerts bell: reading the feed clears the other hub's share; phone clears on open
+- Invoke: one alerts feed (the other hub's alerts merged in, marked); bridged circles can be placed in this hub's spaces, Sound seeded into Personal
+- Invoke list: nested-circle tick reaches 2 px from the avatar (as in the picked mock); ticks before/after shot
+- Invoke list: host count pill with unread dot; hosts dance calmly and sparks orbit while their circles work
+- Invoke list: no Front desk tag next to the Front Desk name (Brian: don't need it twice)
+- Invoke list: hosts head their space, circles nest under them, glow ring; no Active list with hosts
+- Sheet page zoom: drag pans (no native image drag), double-click zooms in, gentler wheel steps
+- Sheet page: Safari trackpad pinch zooms too
+- Sheet page: Ctrl/Cmd + scroll or pinch zooms (grid columns, big view at the pointer with drag to pan)
+- Invoke: send a PR's circle a fix task when a reviewer requests changes
+- Invoke: HOST and FRONT DESK tags, listed first in their space
+- Invoke: needs-you cards show the pane's words and question, not scraped tool output
+
 ## [0.28.35] — 2026-12-04
 
 ### Added
