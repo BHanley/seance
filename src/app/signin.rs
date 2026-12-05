@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{div, prelude::*, px, Context, Entity, Focusable as _, SharedString, Window};
 use gpui_component::input::{Input, InputState};
@@ -79,6 +79,8 @@ pub(super) struct Ui {
     /// "Later" was pressed; the next check shows it again.
     dismissed: bool,
     watching: bool,
+    /// When Chat last looked again on arrival (see `recheck_signin`).
+    last_recheck: Option<Instant>,
     /// Machines the hub found signed out (`GuiEvent::SignedOut`).
     signed_out: Vec<String>,
     /// Of those, the ones whose card got Later.
@@ -101,6 +103,8 @@ const TICK: Duration = Duration::from_millis(300);
 const POLL_EVERY: u32 = 7;
 /// How often the corner card's check runs.
 const RECHECK: Duration = Duration::from_secs(30 * 60);
+/// The least time between looks when Chat opens or the window comes forward.
+const ARRIVE_RECHECK: Duration = Duration::from_secs(60);
 
 // ---- the pure parts ----
 
@@ -166,6 +170,19 @@ pub(super) fn notice_title(n: Notice) -> String {
         Notice::ExpiresIn(1) => "Your Claude sign-in expires in 1 day".into(),
         Notice::ExpiresIn(d) => format!("Your Claude sign-in expires in {d} days"),
         Notice::Expired => "Your Claude sign-in has expired".into(),
+    }
+}
+
+/// The notice after a fresh look: the fresh status decides; one that
+/// couldn't be read leaves the notice as it was.
+pub(super) fn notice_after_recheck(
+    old: Option<Notice>,
+    fresh: Option<&Status>,
+    now: i64,
+) -> Option<Notice> {
+    match fresh {
+        Some(s) => signin::expiry_notice(s, now),
+        None => old,
     }
 }
 
@@ -506,8 +523,12 @@ impl SeanceApp {
                 let notice = cx
                     .background_executor()
                     .spawn(async {
-                        let status = signin::find_claude().and_then(|c| signin::fetch_status(&c));
-                        status.and_then(|s| signin::expiry_notice(&s, signin::now_secs()))
+                        let claude = signin::find_claude()?;
+                        let status = signin::fetch_status(&claude)?;
+                        let first = signin::expiry_notice(&status, signin::now_secs())?;
+                        // Claude renews its own login: look again before a card goes up.
+                        let fresh = signin::fetch_status(&claude);
+                        notice_after_recheck(Some(first), fresh.as_ref(), signin::now_secs())
                     })
                     .await;
                 if this
@@ -522,6 +543,38 @@ impl SeanceApp {
                 }
                 cx.background_executor().timer(RECHECK).await;
             }
+        })
+        .detach();
+    }
+
+    /// Look again when Chat opens or the window comes forward, at most once
+    /// a minute, so a login Claude renewed on its own takes the card down.
+    pub(super) fn recheck_signin(&mut self, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        if !cfg!(target_os = "macos")
+            || self.view.mode != ViewMode::Chat
+            || self.signin.notice.is_none()
+            || self
+                .signin
+                .last_recheck
+                .is_some_and(|t| now.duration_since(t) < ARRIVE_RECHECK)
+        {
+            return;
+        }
+        self.signin.last_recheck = Some(now);
+        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| {
+            let fresh = cx
+                .background_executor()
+                .spawn(async { signin::find_claude().and_then(|c| signin::fetch_status(&c)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let old = this.signin.notice;
+                let next = notice_after_recheck(old, fresh.as_ref(), signin::now_secs());
+                if old.is_some() && next != old {
+                    this.signin.notice = next;
+                    cx.notify();
+                }
+            });
         })
         .detach();
     }
@@ -1124,5 +1177,18 @@ mod tests {
             notice_title(Notice::Expired),
             "Your Claude sign-in has expired"
         );
+    }
+
+    #[test]
+    fn a_fresh_status_decides_the_notice_and_an_unread_one_keeps_it() {
+        let now = 1_000_000;
+        let renewed = Status {
+            logged_in: true,
+            email: None,
+            expires_at: Some(now + 23 * 86400),
+        };
+        let old = Some(Notice::ExpiresIn(1));
+        assert_eq!(notice_after_recheck(old, Some(&renewed), now), None);
+        assert_eq!(notice_after_recheck(old, None, now), old);
     }
 }
