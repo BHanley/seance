@@ -977,6 +977,7 @@ impl SeanceApp {
                 }
             }
             app.chat_fetch_draft(cx);
+            app.recheck_signin(cx);
             cx.notify();
         })
         .detach();
