@@ -1387,7 +1387,7 @@ fn roles_first<K: Ord>(rows: &mut [CircleRow], space: impl Fn(&CircleRow) -> K) 
     rows.sort_by_key(|c| (space(c), c.role.is_none()));
 }
 
-/// The tag after a host or Front Desk circle's name: label and colour.
+/// A host's tag (label and colour); the Front Desk's colour rings its creature.
 fn role_tag(role: Option<&str>) -> Option<(&'static str, Hsla)> {
     match role? {
         "host" => Some(("HOST", SeancePalette::violet())),
@@ -3912,17 +3912,22 @@ impl SeanceApp {
                                     .text_color(SeancePalette::text())
                                     .child(c.name.clone()),
                             )
-                            .children(role_tag(c.role.as_deref()).map(|(label, color)| {
-                                div()
-                                    .flex_none()
-                                    .px_1()
-                                    .rounded_sm()
-                                    .text_size(px(9.))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .bg(color.opacity(0.18))
-                                    .text_color(color)
-                                    .child(label)
-                            }))
+                            // The Front Desk's name says it already: no tag, just its ring.
+                            .children(
+                                role_tag(c.role.as_deref())
+                                    .filter(|_| c.role.as_deref() != Some("front-desk"))
+                                    .map(|(label, color)| {
+                                        div()
+                                            .flex_none()
+                                            .px_1()
+                                            .rounded_sm()
+                                            .text_size(px(9.))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .bg(color.opacity(0.18))
+                                            .text_color(color)
+                                            .child(label)
+                                    }),
+                            )
                             .when(c.working, |d| {
                                 d.child(
                                     div()
