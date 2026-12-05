@@ -60,6 +60,10 @@ pub struct SubscriptionsPref {
     /// only the exceptions are stored. Per circle, shared like `docked`.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub files_hidden: BTreeSet<String>,
+    /// Hosts (by circle) whose nested circles the Chat rail has folded. Open is
+    /// the default, so only the exceptions are stored.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub hosts_folded: BTreeSet<String>,
     /// The rail's spaces (`seance_core::spaces`). `pinned` above is the ★ set.
     #[serde(default, skip_serializing_if = "seance_core::spaces::Spaces::is_empty")]
     pub spaces: seance_core::spaces::Spaces,
