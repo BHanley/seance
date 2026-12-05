@@ -310,6 +310,38 @@ pub(super) fn render_pr_icon(cell: f32) -> AnyElement {
         .into_any_element()
 }
 
+/// The Chat rail's alerts bell, one colour: `#` ink.
+const BELL_ICON: [&str; 9] = [
+    "....#....",
+    "...###...",
+    "..#####..",
+    "..#####..",
+    "..#####..",
+    ".#######.",
+    "#########",
+    ".........",
+    "...###...",
+];
+
+/// [`BELL_ICON`] as `cell`-point squares in `ink`.
+pub(super) fn render_bell_icon(cell: f32, ink: gpui::Hsla) -> AnyElement {
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .children(BELL_ICON.iter().map(|row| {
+            div().flex().children(row.chars().map(|c| {
+                let d = div().flex_none().size(px(cell));
+                if c == '#' {
+                    d.bg(ink)
+                } else {
+                    d
+                }
+            }))
+        }))
+        .into_any_element()
+}
+
 /// A circle waiting on background work (Brian's pick, as in Invoke): the
 /// creature stands still, a candle glow pulses under its feet over
 /// [`EMBER_MS`], and three dim dots above its head fill in one by one (one, two, three), a step

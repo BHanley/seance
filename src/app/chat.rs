@@ -32,7 +32,7 @@ use crate::events;
 use crate::theme::SeancePalette;
 
 use super::actions::{ActBanishSpace, ActDeleteSpace};
-use super::header::PlusAction;
+use super::header::{PlusAction, PLUS_SIZE};
 use super::lead_tasks::clock;
 use super::util::{now_ms, sidebar_press_no_select, tip, tip_s, DraggedCircle};
 use super::views::ViewMode;
@@ -1394,6 +1394,15 @@ fn role_tag(role: Option<&str>) -> Option<(&'static str, Hsla)> {
         "front-desk" => Some(("FRONT DESK", gpui::rgb(0xe0b050).into())),
         _ => None,
     }
+}
+
+/// The rail's circle rows: either hub's Alerts is the bell up top, not a row.
+fn rail_rows(circles: &[CircleRow]) -> Vec<CircleRow> {
+    circles
+        .iter()
+        .filter(|c| !is_alerts(&c.ws))
+        .cloned()
+        .collect()
 }
 
 /// Circles Invoke's phone list shows under Active: not alerts, with unread
@@ -3208,7 +3217,7 @@ impl SeanceApp {
                 local.iter().position(|l| l == key).unwrap_or(usize::MAX),
             )
         };
-        let mut rows = self.chat.circles.clone();
+        let mut rows = rail_rows(&self.chat.circles);
         rows.sort_by_key(|c| at(&c.ws));
         roles_first(&mut rows, |c| at(&c.ws).0);
         rows
@@ -3433,6 +3442,7 @@ impl SeanceApp {
                                         .map(|s| Input::new(s)),
                                 ),
                             )
+                            .children(self.chat_alerts_bell(cx))
                             .child(self.render_plus_button(
                                 "chat-plus",
                                 "new circle or space",
@@ -3455,6 +3465,68 @@ impl SeanceApp {
                     .child(decor::rail_post(frame))
             })
             .into_any_element()
+    }
+
+    /// The Alerts thread's bell, beside the + as the phone's header has it:
+    /// its unread count in the accent, lit while that thread is open. None
+    /// when Invoke lists no Alerts circle.
+    fn chat_alerts_bell(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let alerts = self.chat.circles.iter().find(|c| c.ws == ALERTS_WS)?;
+        let on = !self.chat.prs_open && self.chat.selected.as_deref() == Some(ALERTS_WS);
+        let unread = alerts.unread;
+        let ink = if on || unread > 0 {
+            SeancePalette::text()
+        } else {
+            SeancePalette::text_dim()
+        };
+        Some(
+            div()
+                .id("chat-alerts-bell")
+                .flex_none()
+                .size(px(PLUS_SIZE))
+                .relative()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_md()
+                .border_1()
+                .border_color(if on {
+                    SeancePalette::flame()
+                } else {
+                    SeancePalette::border()
+                })
+                .bg(if on {
+                    SeancePalette::flame_dim().opacity(0.35)
+                } else {
+                    SeancePalette::surface()
+                })
+                .cursor_pointer()
+                .hover(|s| s.border_color(SeancePalette::flame_dim()))
+                .tooltip(tip("alerts"))
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|_, _, window, cx| sidebar_press_no_select(window, cx)),
+                )
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.chat_select(ALERTS_WS, window, cx)),
+                )
+                .child(super::sprite::render_bell_icon(1.5, ink))
+                .when(unread > 0, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top(px(-5.))
+                            .right(px(-5.))
+                            .px_1()
+                            .map(|d| carve::corners(d, Stock::Full))
+                            .bg(SeancePalette::flame())
+                            .text_xs()
+                            .text_color(SeancePalette::bg())
+                            .child(unread.to_string()),
+                    )
+                })
+                .into_any_element(),
+        )
     }
 
     /// One search result: the circle and who spoke, then the words.
@@ -5961,6 +6033,31 @@ mod tests {
         assert_eq!(&got[3..5], ["host lh 2 1 1 false", "-"]);
         // No host or Front Desk: the rail is left as it was.
         assert!(host_rail(&rows[3..], |_| String::new(), &spaces, &folded, |_| true).is_none());
+    }
+
+    #[test]
+    fn neither_hubs_alerts_is_a_rail_row() {
+        let row = |ws: &str, role: Option<&str>| CircleRow {
+            ws: ws.into(),
+            role: role.map(Into::into),
+            ..Default::default()
+        };
+        let all = [
+            row("alerts", None),
+            row("lh", Some("host")),
+            row("m~alerts", None),
+            row("m~vigil", None),
+        ];
+        let rows = rail_rows(&all);
+        let kept: Vec<&str> = rows.iter().map(|c| c.ws.as_str()).collect();
+        assert_eq!(kept, ["lh", "m~vigil"]);
+        let spaces = [("s".to_string(), "S".to_string())];
+        let none = std::collections::BTreeSet::new();
+        let rail = host_rail(&rows, |_| "s".to_string(), &spaces, &none, |_| false).unwrap();
+        assert!(rail.iter().all(|i| match i {
+            ListItem::Circle(c, _) | ListItem::Nested(c, _) => !is_alerts(&c.ws),
+            _ => true,
+        }));
     }
 
     #[test]
