@@ -3800,7 +3800,8 @@ impl SeanceApp {
                             .absolute()
                             .left(px(26.25))
                             .top(px(18.))
-                            .w(px(8.))
+                            // Ends about 2 px short of the creature, which starts at 43.
+                            .w(px(14.75))
                             .h(px(1.5))
                             .bg(guide),
                     )
