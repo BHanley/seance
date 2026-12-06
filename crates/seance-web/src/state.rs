@@ -25,6 +25,8 @@ pub enum Applied {
     Structure,
     /// `seance open` pushed a link to this (phone) window.
     Open { target: String },
+    /// Another window copied this; try to put it on the phone's clipboard.
+    Clip { text: String },
     /// Asks or statuses changed → refresh badges/ask UI.
     Badges,
     /// Daemon error message to surface.
@@ -915,6 +917,7 @@ impl ClientState {
             GuiEvent::OpenTarget { target } => Applied::Open {
                 target: target.clone(),
             },
+            GuiEvent::SharedClip { text } => Applied::Clip { text: text.clone() },
             // The daemon owns the arrangement and broadcasts it to every window
             // (see subscriptions_pref.rs). Dropping it here is why a pin made at
             // the desk never showed up in the browser: the pinned band existed

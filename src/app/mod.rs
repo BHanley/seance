@@ -1488,6 +1488,9 @@ impl SeanceApp {
                 exit_code,
             } => self.on_pane_alert(&pane, &kind, &title, &body, duration_ms, exit_code),
             GuiEvent::OpenTarget { target } => crate::sysopen::open_routed(&target),
+            GuiEvent::SharedClip { text } => {
+                let _ = crate::clipboard::copy_text_to_clipboard(&text, cx);
+            }
             GuiEvent::PaneClipboard { pane, text } => {
                 // Only the window you're typing in takes the copy.
                 if self.window_active && self.active_slug.as_deref() == Some(pane.as_str()) {
@@ -1522,6 +1525,11 @@ impl SeanceApp {
                 // the lead's chip just stays at zero until the daemon is updated.
                 eprintln!("[seance gui] daemon lacks lead_tasks: {message}");
                 self.lead_tasks_off = Some(std::time::Instant::now());
+            }
+            GuiEvent::Error { message } if message.contains("unknown variant `share_clip`") => {
+                // An older same-version daemon doesn't know the request: copies
+                // just stay local, with no sticky bar.
+                eprintln!("[seance gui] daemon lacks share_clip: {message}");
             }
             GuiEvent::Error { message } => {
                 eprintln!("[seance gui] daemon error: {message}");
