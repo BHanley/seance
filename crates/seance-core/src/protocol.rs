@@ -258,6 +258,11 @@ pub enum GuiRequest {
     Kill {
         pane: String,
     },
+    /// Undo close: start a pane a human closed in the last 10 minutes again.
+    /// `slug` is the closed pane's old slug; empty means the newest one.
+    ReopenClosed {
+        slug: String,
+    },
     SetTiled {
         pane: String,
         tiled: bool,
@@ -553,6 +558,16 @@ pub enum GuiEvent {
         pane: PaneInfo,
     },
     PaneKilled {
+        slug: String,
+    },
+    /// A human closed this pane; it can be reopened for 10 minutes.
+    PaneClosed {
+        slug: String,
+        /// "web · zsh"
+        label: String,
+    },
+    /// That closed pane is back, or can no longer come back.
+    ClosedGone {
         slug: String,
     },
     PaneExited {

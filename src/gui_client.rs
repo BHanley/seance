@@ -246,6 +246,12 @@ impl GuiClient {
         })
     }
 
+    pub fn reopen_closed(&self, slug: &str) -> Result<()> {
+        self.send(GuiRequest::ReopenClosed {
+            slug: slug.to_string(),
+        })
+    }
+
     pub fn set_tiled(&self, pane: &str, tiled: bool) -> Result<()> {
         self.send(GuiRequest::SetTiled {
             pane: pane.to_string(),

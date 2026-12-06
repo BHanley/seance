@@ -27,5 +27,6 @@ pub mod replies;
 pub mod schemes;
 pub mod snapshot;
 pub mod spaces;
+pub mod undo;
 pub mod util;
 pub mod views;

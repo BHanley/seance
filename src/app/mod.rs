@@ -54,6 +54,9 @@ mod stage;
 mod stage_parse;
 mod tiles;
 mod torches;
+mod undo_card;
+#[cfg(test)]
+pub(crate) use undo_card::undo_card_el;
 mod util;
 mod views;
 mod wall;
@@ -367,6 +370,8 @@ pub struct SeanceApp {
     quicklaunch_checked: Option<std::time::Instant>,
     /// Open quicklaunch create/edit modal (None = closed).
     quicklaunch_editor: Option<quicklaunch::QuickLaunchEditor>,
+    /// Undo close: the corner card for a pane just closed.
+    undo: undo_card::Undo,
     /// Host-provided menus (`menus[]` of ~/.config/seance/host.json) — chips
     /// that run a list command on click instead of being polled.
     host_menus: Vec<crate::host::HostMenuConfig>,
@@ -618,6 +623,7 @@ impl SeanceApp {
             quicklaunch_mtime: None,
             quicklaunch_checked: None,
             quicklaunch_editor: None,
+            undo: undo_card::Undo::default(),
             host_menus: Vec::new(),
             host_menus_mtime: None,
             host_menus_checked: None,
@@ -1306,6 +1312,8 @@ impl SeanceApp {
                     cx.notify();
                 }
             }
+            GuiEvent::PaneClosed { slug, label } => self.undo_closed(slug, label, cx),
+            GuiEvent::ClosedGone { slug } => self.undo_gone(&slug, cx),
             GuiEvent::PaneKilled { slug } => {
                 self.panes.retain(|p| p.slug != slug);
                 // Every window hears this, so the local cache is enough.
@@ -1503,6 +1511,10 @@ impl SeanceApp {
                 // An older same-version daemon doesn't know the request: copies
                 // just stay local, with no sticky bar.
                 eprintln!("[seance gui] daemon lacks share_clip: {message}");
+            }
+            GuiEvent::Error { message } if message.contains("unknown variant `reopen_closed`") => {
+                // An older same-version daemon doesn't know undo: no sticky bar.
+                eprintln!("[seance gui] daemon lacks reopen_closed: {message}");
             }
             GuiEvent::Error { message } => {
                 eprintln!("[seance gui] daemon error: {message}");
@@ -3526,6 +3538,7 @@ impl Render for SeanceApp {
             .children(self.render_host_menu_scrim(window, cx))
             .children(self.render_palette(cx))
             .children(self.render_quicklaunch_editor(cx))
+            .children(self.render_undo(cx))
             .children(self.render_gui_menu(window, cx))
             .children(self.render_tasks_popover(window, cx))
             .children(self.render_kit(window, cx))

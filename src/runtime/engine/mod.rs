@@ -10,6 +10,7 @@ pub mod queue;
 mod sleep;
 mod spaces;
 mod spawn;
+mod undo;
 mod workspaces;
 
 #[cfg(test)]
@@ -172,6 +173,8 @@ pub struct Engine {
     pub(super) started_ms: u64,
     /// pane slug → when it last woke, so the send pump waits for its agent.
     pub(super) pane_woke_at: HashMap<String, u64>,
+    /// Panes a human closed in the last 10 minutes (undo close).
+    pub(super) closed: Vec<seance_core::undo::ClosedPane>,
     /// pane slug → when the pump last failed to wake it.
     pub(super) wake_failed_at: HashMap<String, u64>,
     /// workspace → last real pane output (unix ms). Daemon-owned so the
@@ -238,6 +241,7 @@ impl Engine {
             pane_busy_at: HashMap::new(),
             started_ms: helpers::now_ms(),
             pane_woke_at: HashMap::new(),
+            closed: Vec::new(),
             wake_failed_at: HashMap::new(),
             frozen_grids: HashMap::new(),
             workspace_output: HashMap::new(),
@@ -316,6 +320,7 @@ impl Engine {
             pane_busy_at: HashMap::new(),
             started_ms: helpers::now_ms(),
             pane_woke_at: HashMap::new(),
+            closed: Vec::new(),
             wake_failed_at: HashMap::new(),
             frozen_grids: HashMap::new(),
             workspace_output: HashMap::new(),
@@ -469,6 +474,7 @@ impl Engine {
             pane_busy_at: HashMap::new(),
             started_ms: helpers::now_ms(),
             pane_woke_at: HashMap::new(),
+            closed: Vec::new(),
             wake_failed_at: HashMap::new(),
             frozen_grids: HashMap::new(),
             // Activity clocks ride the handoff — an upgrade must not reset
