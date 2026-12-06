@@ -254,6 +254,10 @@ impl App {
                     }
                 }
             }
+            Applied::Clip { text } => {
+                // Browsers only allow this while the page has focus; a refusal is fine.
+                let _ = window().navigator().clipboard().write_text(&text);
+            }
             Applied::RailPrefs { json } => self.adopt_rail_prefs(&json),
             Applied::Error { message } => {
                 if let Some(ch) = self.chrome.borrow_mut().as_mut() {
@@ -945,6 +949,7 @@ impl App {
         if (ctrl || meta) && (key == "c" || key == "C") {
             if let Some(text) = self.selection_text() {
                 let _ = window().navigator().clipboard().write_text(&text);
+                self.send(&GuiRequest::ShareClip { text });
                 *self.selection.borrow_mut() = None;
                 self.dirty_grids.borrow_mut().insert(pane);
                 ev.prevent_default();

@@ -1712,3 +1712,42 @@ fn open_lands_on_the_window_with_the_newest_activity() {
         let _ = std::fs::remove_dir_all(&scratch);
     });
 }
+
+#[test]
+fn a_shared_copy_reaches_the_other_windows_only() {
+    with_test_state_dir("gui-clip", || {
+        let scratch = temp_scratch("gui-clip");
+        let (mut eng, _rx) = Engine::bare_for_test(scratch.clone());
+        let a = FakeGui::attach_to(&mut eng);
+        let b = FakeGui::attach_to(&mut eng);
+        let c = FakeGui::attach_to(&mut eng);
+        for g in [&a, &b, &c] {
+            g.drain();
+        }
+        let shared = |g: &FakeGui| {
+            g.drain().into_iter().find_map(|e| match e {
+                GuiEvent::SharedClip { text } => Some(text),
+                _ => None,
+            })
+        };
+
+        eng.handle_gui(
+            GuiRequest::ShareClip {
+                text: "hello".into(),
+            },
+            &a.id,
+        );
+        assert_eq!(shared(&a), None);
+        assert_eq!(shared(&b).as_deref(), Some("hello"));
+        assert_eq!(shared(&c).as_deref(), Some("hello"));
+
+        // An oversized copy is cut before it fans out.
+        let big = "x".repeat(seance_core::clipshare::MAX_SHARED_BYTES + 10);
+        eng.handle_gui(GuiRequest::ShareClip { text: big }, &b.id);
+        assert_eq!(
+            shared(&a).map(|t| t.len()),
+            Some(seance_core::clipshare::MAX_SHARED_BYTES)
+        );
+        let _ = std::fs::remove_dir_all(&scratch);
+    });
+}

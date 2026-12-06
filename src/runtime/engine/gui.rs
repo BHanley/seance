@@ -1432,6 +1432,15 @@ impl Engine {
                     },
                 });
             }
+            GuiRequest::ShareClip { text } => {
+                // Only the other windows: the sender already holds it.
+                let ev = GuiEvent::SharedClip {
+                    text: seance_core::clipshare::capped(text),
+                };
+                self.gui_conns
+                    .retain(|c| c.id == window_id || c.out.push_event(ev.clone()));
+                return None;
+            }
             GuiRequest::Input { pane, bytes_b64 } => {
                 self.touch_window(window_id);
                 // Typing into a sleeping pane wakes it — same rule as ctl send.

@@ -208,6 +208,11 @@ pub enum GuiRequest {
     WakeWorkspace {
         workspace: String,
     },
+    /// This window copied `text` inside Seance: hand it to the daemon's other
+    /// windows so it can be pasted on whichever machine they are on.
+    ShareClip {
+        text: String,
+    },
     Input {
         pane: String,
         bytes_b64: String,
@@ -608,6 +613,10 @@ pub enum GuiEvent {
     /// opener; the web app shows it to the phone).
     OpenTarget {
         target: String,
+    },
+    /// Another window copied `text` inside Seance; put it on this machine's clipboard.
+    SharedClip {
+        text: String,
     },
     /// Causal attribution: who last wrote stdin to this pane's PTY.
     InputOrigin {

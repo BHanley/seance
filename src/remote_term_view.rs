@@ -335,9 +335,9 @@ impl RemoteTerminalView {
         }
     }
 
-    fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn copy_selection(&mut self, by: CopyBy, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = self.selection_text(cx) {
-            self.copy_text(text, window, cx);
+            self.copy_text(text, by, window, cx);
         }
     }
 
@@ -374,7 +374,7 @@ impl RemoteTerminalView {
             }
             // Copied too, as the word under a double-click used to be.
             self.clear_selection();
-            self.copy_text(printed, window, cx);
+            self.copy_text(printed, CopyBy::Select, window, cx);
             return true;
         }
         // Web links only: `ls --hyperlink` and systemd wrap file names in
@@ -386,11 +386,17 @@ impl RemoteTerminalView {
             return false;
         };
         self.clear_selection();
-        self.copy_text(text, window, cx);
+        self.copy_text(text, CopyBy::Select, window, cx);
         true
     }
 
-    fn copy_text(&mut self, mut text: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn copy_text(
+        &mut self,
+        mut text: String,
+        by: CopyBy,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if text.is_empty() {
             return;
         }
@@ -418,6 +424,9 @@ impl RemoteTerminalView {
         };
         eprintln!("[seance gui] copied {n} chars ({lines} lines) via {via}");
 
+        if by.shares() {
+            self.terminal.read(cx).share_clip(&text);
+        }
         let msg = copied_toast(&text);
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             window.push_notification(Notification::success(msg), cx);
@@ -604,7 +613,7 @@ impl RemoteTerminalView {
                     return;
                 }
                 "c" => {
-                    self.copy_selection(window, cx);
+                    self.copy_selection(CopyBy::Chord, window, cx);
                     cx.stop_propagation();
                     return;
                 }
@@ -812,7 +821,7 @@ impl Render for RemoteTerminalView {
                         // Ghostty / primary-selection: copy on release — but
                         // only if this was a selection and not just a click.
                         if this.should_copy_on_release(cx) {
-                            this.copy_selection(window, cx);
+                            this.copy_selection(CopyBy::Select, window, cx);
                         } else {
                             // A click is a click. Drop the one-cell anchor so
                             // nothing is left highlighted, and hand the click
@@ -1708,9 +1717,29 @@ fn packed_to_hsla(v: u32) -> Hsla {
     gpui::Rgba { r, g, b, a: 1. }.into()
 }
 
+/// What made a copy. Only a pressed copy is offered to the other windows;
+/// copy-on-select and a double-click copy stay on this machine.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CopyBy {
+    Chord,
+    Select,
+}
+
+impl CopyBy {
+    fn shares(self) -> bool {
+        self == CopyBy::Chord
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_pressed_copy_is_shared() {
+        assert!(CopyBy::Chord.shares());
+        assert!(!CopyBy::Select.shares());
+    }
 
     fn at(row: u16, col: u16) -> CellPos {
         CellPos { row, col }

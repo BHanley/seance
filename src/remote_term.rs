@@ -255,6 +255,15 @@ impl RemoteTerminal {
         cx.notify();
     }
 
+    /// Offer a copy made in this pane to the daemon's other windows.
+    pub fn share_clip(&self, text: &str) {
+        let _ = self
+            .client
+            .send(crate::runtime::protocol::GuiRequest::ShareClip {
+                text: text.to_string(),
+            });
+    }
+
     pub fn inject(&self, text: String, submit: bool) {
         let _ = self.client.inject(&self.slug, &text, submit);
     }
