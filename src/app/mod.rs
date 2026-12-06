@@ -1460,6 +1460,7 @@ impl SeanceApp {
                 duration_ms,
                 exit_code,
             } => self.on_pane_alert(&pane, &kind, &title, &body, duration_ms, exit_code),
+            GuiEvent::OpenTarget { target } => crate::sysopen::open_routed(&target),
             GuiEvent::PaneClipboard { pane, text } => {
                 // Only the window you're typing in takes the copy.
                 if self.window_active && self.active_slug.as_deref() == Some(pane.as_str()) {

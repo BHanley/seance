@@ -1488,6 +1488,18 @@ impl Engine {
                     "panes": panes,
                 }))
             }
+            Open { target, .. }
+                if matches!(
+                    seance_core::openroute::classify(&target),
+                    seance_core::openroute::OpenTarget::File(ref f) if !std::path::Path::new(f).exists()
+                ) =>
+            {
+                err(format!("open: {target} isn't on this machine"))
+            }
+            Open { target, .. } => match self.open_on_viewer(&target) {
+                Ok(window) => ok(json!({ "window": window, "target": target })),
+                Err(e) => err(e),
+            },
             Note {
                 pane,
                 text,

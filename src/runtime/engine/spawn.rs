@@ -308,6 +308,9 @@ impl Engine {
             "SEANCE_SCRATCHPAD".into(),
             scratch_path.to_string_lossy().to_string(),
         );
+        // Tools that open a link (gh, npm, python) run $BROWSER; this sends it
+        // to the window being watched. Needs `seance` on PATH, which the pane has.
+        env.insert("BROWSER".into(), "seance ctl open".into());
         env.insert(
             "SEANCE_SOCKET".into(),
             crate::control::bind_socket_path()

@@ -23,6 +23,8 @@ pub enum Applied {
     NeedRefresh { pane: String },
     /// Pane list / workspace structure / focus changed → rebuild chrome.
     Structure,
+    /// `seance open` pushed a link to this (phone) window.
+    Open { target: String },
     /// Asks or statuses changed → refresh badges/ask UI.
     Badges,
     /// Daemon error message to surface.
@@ -910,6 +912,9 @@ impl ClientState {
             GuiEvent::Ack { .. } | GuiEvent::FsResult { .. } => Applied::Nothing,
             // Sound, desktop notifications and clipboard are native-client only.
             GuiEvent::PaneAlert { .. } | GuiEvent::PaneClipboard { .. } => Applied::Nothing,
+            GuiEvent::OpenTarget { target } => Applied::Open {
+                target: target.clone(),
+            },
             // The daemon owns the arrangement and broadcasts it to every window
             // (see subscriptions_pref.rs). Dropping it here is why a pin made at
             // the desk never showed up in the browser: the pinned band existed

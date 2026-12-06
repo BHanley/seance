@@ -25,6 +25,66 @@ pub fn open_detached(target: &str) {
     });
 }
 
+/// `seance open` landing on this Mac: work links go to the Chrome profile
+/// signed in to a ridewithgps.com account, everything else to the default app.
+/// A file path that doesn't exist here (the daemon is on another machine) is
+/// left alone rather than opened wrong.
+pub fn open_routed(target: &str) {
+    use seance_core::openroute::{classify, is_work_url, OpenTarget};
+    match classify(target) {
+        // Only web and mail links open natively; any other scheme (file:,
+        // smb:, vscode:, x-apple.systempreferences:) would let a pane launch
+        // apps with no click.
+        OpenTarget::Url(url) if !seance_core::openroute::is_web_link(&url) => {
+            eprintln!("[seance gui] open: refused {url}: only http, https and mailto open");
+        }
+        // A bare path means the file on the daemon's machine, so it only
+        // opens when that machine is this one.
+        OpenTarget::File(path)
+            if crate::ACTIVE_TUNNEL.get().is_some() || !std::path::Path::new(&path).exists() =>
+        {
+            eprintln!(
+                "[seance gui] open: {path} isn't on the viewer's machine, so it can't open here"
+            );
+        }
+        OpenTarget::Url(url) if cfg!(target_os = "macos") && is_work_url(&url) => {
+            // Reading Chrome's Preferences files happens off the GUI thread.
+            std::thread::spawn(move || {
+                let Some(profile) = chrome_work_profile() else {
+                    let _ = spawn_opener(&url).and_then(|mut c| c.wait());
+                    return;
+                };
+                let spawned = std::process::Command::new("open")
+                    .args(["-na", "Google Chrome", "--args"])
+                    .arg(format!("--profile-directory={profile}"))
+                    .arg(&url)
+                    .spawn();
+                if let Ok(mut child) = spawned {
+                    let _ = child.wait();
+                }
+            });
+        }
+        _ => open_detached(target),
+    }
+}
+
+/// Chrome's profile folder signed in to a ridewithgps.com account, if any.
+fn chrome_work_profile() -> Option<String> {
+    let root = std::path::PathBuf::from(std::env::var("HOME").ok()?)
+        .join("Library/Application Support/Google/Chrome");
+    let profiles: Vec<(String, String)> = std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let prefs = std::fs::read_to_string(e.path().join("Preferences")).ok()?;
+            let v: serde_json::Value = serde_json::from_str(&prefs).ok()?;
+            let email = v["account_info"][0]["email"].as_str()?.to_string();
+            Some((e.file_name().to_string_lossy().into_owned(), email))
+        })
+        .collect();
+    seance_core::openroute::work_profile(&profiles)
+}
+
 /// Show a file or folder selected in its parent folder (Finder's "Show in
 /// Finder"), off the calling thread. Linux has no portable "select this
 /// item", so it opens the parent folder.
@@ -55,8 +115,11 @@ pub fn open_blocking(target: &str) {
 }
 
 fn spawn_opener(target: &str) -> std::io::Result<std::process::Child> {
-    std::process::Command::new(opener())
-        .arg(target)
+    let mut cmd = std::process::Command::new(opener());
+    if cfg!(target_os = "macos") {
+        cmd.arg("--");
+    }
+    cmd.arg(target)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
