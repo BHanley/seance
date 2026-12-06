@@ -25,6 +25,7 @@ pub mod protocol;
 pub mod replay;
 pub mod replies;
 pub mod schemes;
+pub mod search;
 pub mod snapshot;
 pub mod spaces;
 pub mod undo;

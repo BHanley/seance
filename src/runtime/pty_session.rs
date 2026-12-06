@@ -263,6 +263,11 @@ pub struct PtySession {
     /// Values: `human` | `agent:<slug>` | `cli` | `propose` | …
     pub last_input_origin: Arc<Mutex<Option<String>>>,
     rev: AtomicU64,
+    /// Bumped when the text itself changes (output, resize), not on scrolling:
+    /// the key that keeps a find from rescanning 10k lines per scroll tick.
+    content_rev: Arc<AtomicU64>,
+    /// The last find's matches, as (grid line, first column, width).
+    search_cache: Mutex<Option<SearchCache>>,
     exited: Arc<AtomicBool>,
     cols: Arc<Mutex<u16>>,
     rows: Arc<Mutex<u16>>,
@@ -474,6 +479,8 @@ impl PtySession {
         let child_pid_io = Arc::clone(&child_pid);
         let exited_io = Arc::clone(&exited);
         let io_released_io = Arc::clone(&io_released);
+        let content_rev = Arc::new(AtomicU64::new(0));
+        let content_rev_io = Arc::clone(&content_rev);
         let slug_io = slug.clone();
         let event_tx_io = event_tx;
         let master_fd_slot_io = Arc::clone(&master_fd_slot);
@@ -493,6 +500,7 @@ impl PtySession {
                     child_pid_io,
                     exited_io,
                     io_released_io,
+                    content_rev_io,
                     slug_io,
                     generation,
                     event_tx_io,
@@ -515,6 +523,8 @@ impl PtySession {
             ghost: Arc::new(Mutex::new(ghost)),
             last_input_origin: Arc::new(Mutex::new(None)),
             rev: AtomicU64::new(1),
+            content_rev,
+            search_cache: Mutex::new(None),
             exited,
             cols: cols_a,
             rows: rows_a,
@@ -623,6 +633,94 @@ impl PtySession {
     pub fn scroll_lines(&self, delta: i32) {
         self.term.lock().scroll_display(Scroll::Delta(delta));
         self.rev.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Find `query` in every line of the scrollback. Returns how many matches
+    /// there are, which is current, and the ones now on screen. `index` picks
+    /// the current match (None = the newest); `reveal` scrolls to show it.
+    pub fn search(
+        &self,
+        query: &str,
+        case: bool,
+        index: Option<usize>,
+        reveal: bool,
+    ) -> (usize, usize, Vec<seance_core::protocol::SearchHit>) {
+        let needle: Vec<char> = query.chars().collect();
+        let mut term = self.term.lock();
+        let (rows, history, offset) = {
+            let g = term.grid();
+            (g.screen_lines(), g.history_size(), g.display_offset())
+        };
+        // (line, first column, width in columns). Reused until the text changes
+        // or the query does, so scrolling doesn't rescan the whole history.
+        let rev = self.content_rev.load(Ordering::SeqCst);
+        let mut cache = self.search_cache.lock().unwrap();
+        let hit = cache
+            .as_ref()
+            .filter(|c| c.rev == rev && c.case == case && c.needle == needle);
+        let all: Vec<(i32, usize, usize)> = match hit {
+            Some(c) => c.all.clone(),
+            None => {
+                let mut all = Vec::new();
+                if !needle.is_empty() {
+                    let g = term.grid();
+                    for line in -(history as i32)..rows as i32 {
+                        let (mut chars, mut cols) = (Vec::new(), Vec::new());
+                        for col in 0..g.columns() {
+                            let cell = &g[Line(line)][Column(col)];
+                            if !cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                                chars.push(cell.c);
+                                cols.push(col);
+                            }
+                        }
+                        for s in seance_core::search::find_matches(&chars, &needle, case) {
+                            let last = s + needle.len() - 1;
+                            let wide = chars.get(last).is_some_and(|_| {
+                                g[Line(line)][Column(cols[last])]
+                                    .flags
+                                    .contains(Flags::WIDE_CHAR)
+                            });
+                            let end = cols[last] + 1 + usize::from(wide);
+                            all.push((line, cols[s], end - cols[s]));
+                        }
+                    }
+                }
+                *cache = Some(SearchCache {
+                    needle: needle.clone(),
+                    case,
+                    rev,
+                    all: all.clone(),
+                });
+                all
+            }
+        };
+        drop(cache);
+        let total = all.len();
+        let current = index.map_or(total.saturating_sub(1), |i| i.min(total.saturating_sub(1)));
+        if reveal && total > 0 {
+            let want = seance_core::search::offset_for(all[current].0, offset, rows, history);
+            if want != offset {
+                term.scroll_display(Scroll::Delta(want as i32 - offset as i32));
+                self.rev.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let offset = term.grid().display_offset() as i32;
+        let hits = all
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &(line, col, len))| {
+                let row = line + offset;
+                (0..rows as i32)
+                    .contains(&row)
+                    .then_some(seance_core::protocol::SearchHit {
+                        row: row as u16,
+                        col: col as u16,
+                        len: len as u16,
+                        current: i == current,
+                    })
+            })
+            .collect();
+        (total, current, hits)
     }
 
     pub fn scroll_to_bottom(&self) {
@@ -915,6 +1013,14 @@ fn hang_up_and_reap(master: File, child: &Mutex<Option<Child>>, child_pid: &Mute
     *child_pid.lock().unwrap() = None;
 }
 
+/// One find's matches, valid while `rev` (the text's revision) is unchanged.
+struct SearchCache {
+    needle: Vec<char>,
+    case: bool,
+    rev: u64,
+    all: Vec<(i32, usize, usize)>,
+}
+
 fn io_loop(
     mut master: File,
     master_fd_slot: Arc<Mutex<Option<RawFd>>>,
@@ -925,6 +1031,7 @@ fn io_loop(
     child_pid: Arc<Mutex<Option<u32>>>,
     exited: Arc<AtomicBool>,
     io_released: Arc<AtomicBool>,
+    content_rev: Arc<AtomicU64>,
     slug: String,
     generation: u64,
     event_tx: Sender<SessionEvent>,
@@ -967,6 +1074,7 @@ fn io_loop(
                     }
                     let dims = Dims { cols: c, rows: r };
                     term.lock().resize(dims);
+                    content_rev.fetch_add(1, Ordering::SeqCst);
                     let _ = event_tx.send(SessionEvent::Wakeup { slug: slug.clone() });
                 }
                 Ok(IoMsg::Shutdown { kill_child }) => {
@@ -1011,6 +1119,7 @@ fn io_loop(
                     {
                         let mut t = term.lock();
                         parser.advance(&mut *t, &buf[..n]);
+                        content_rev.fetch_add(1, Ordering::SeqCst);
                     }
                     for (title, body) in notify_scraper.feed(&buf[..n]) {
                         let _ = event_tx.send(SessionEvent::Notify {
@@ -1437,6 +1546,49 @@ mod tests {
         )
         .expect("spawn pty");
         (s, rx)
+    }
+
+    /// A find reuses its matches across scrolls and rescans only when the
+    /// text or the query changes.
+    #[test]
+    fn a_find_rescans_only_when_text_or_query_changes() {
+        let (tx, _rx) = mpsc::channel();
+        let s = PtySession::spawn(
+            "find-cache".to_string(),
+            SpawnConfig {
+                command: "printf 'alpha\\nbeta alpha\\n'; sleep 30".into(),
+                cwd: std::env::temp_dir(),
+                env: HashMap::new(),
+                cols: 40,
+                rows: 10,
+            },
+            tx,
+        )
+        .expect("spawn pty");
+        let started = std::time::Instant::now();
+        while s.search("alpha", false, None, false).0 < 2 {
+            assert!(started.elapsed().as_secs() < 10, "no output");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // Poison the cache: a hit now answers from it, not from the screen.
+        s.search_cache.lock().unwrap().as_mut().unwrap().all.clear();
+        assert_eq!(
+            s.search("alpha", false, None, false).0,
+            0,
+            "scrolling reuses"
+        );
+        s.scroll_lines(1);
+        assert_eq!(
+            s.search("alpha", false, None, false).0,
+            0,
+            "scroll keeps it"
+        );
+        // A different query, or new text, rescans.
+        assert_eq!(s.search("beta", false, None, false).0, 1);
+        s.search("alpha", false, None, false);
+        s.search_cache.lock().unwrap().as_mut().unwrap().all.clear();
+        s.content_rev.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(s.search("alpha", false, None, false).0, 2);
     }
 
     /// The invariant waking a slept pane rests on: a replacement session must
