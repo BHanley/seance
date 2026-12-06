@@ -4,7 +4,7 @@ members = ["crates/seance-core", "crates/seance-web"]
 exclude = ["deps"]
 
 [workspace.package]
-version = "0.28.36"
+version = "0.28.37"
 edition = "2021"
 
 [workspace.dependencies]

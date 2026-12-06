@@ -17,6 +17,11 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.37] — 2026-12-06
+
+### Changed
+- Sign-in card: try every claude found, skip ones with no readable answer, and show no card when none answers
+
 ## [0.28.36] — 2026-12-05
 
 ### Changed
