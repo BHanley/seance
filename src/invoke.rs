@@ -33,13 +33,33 @@ pub fn should_start(macos: bool, remote: bool, has_runtime: bool) -> bool {
     macos && !remote && has_runtime
 }
 
-/// The port to listen on: the last one used if it is free (a phone link that
-/// was set up keeps pointing at it), else the default, else the next free one.
-pub fn pick_port(prev: Option<u16>, is_free: impl Fn(u16) -> bool) -> Option<u16> {
-    prev.into_iter()
-        .chain(std::iter::once(DEFAULT_PORT))
-        .chain(DEFAULT_PORT + 1..DEFAULT_PORT + 40)
+/// The port to listen on: the default if it is free, so one busy moment
+/// doesn't move Invoke for good, else the last one used, else the next free
+/// one. A move re-points the phone link (see [`should_repoint`]).
+pub fn pick_port(default: u16, prev: Option<u16>, is_free: impl Fn(u16) -> bool) -> Option<u16> {
+    std::iter::once(default)
+        .chain(prev)
+        .chain(default + 1..default + 40)
         .find(|p| is_free(*p))
+}
+
+/// Invoke's usual port: `SEANCE_INVOKE_PORT` if set (a side instance or a
+/// proof keeps off the real one), else [`DEFAULT_PORT`].
+fn default_port() -> u16 {
+    std::env::var("SEANCE_INVOKE_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(DEFAULT_PORT)
+}
+
+/// Point `tailscale serve` at the new port? Only when the port moved, and
+/// either the link was turned on here or serve still targets the old port
+/// (it can be set up outside Seance, with no link flag).
+pub fn should_repoint(link_on: bool, serve: Option<&Value>, prev: Option<u16>, port: u16) -> bool {
+    let Some(old) = prev.filter(|p| *p != port) else {
+        return false;
+    };
+    link_on || serve.is_some_and(|v| serve_url(v, old).is_some())
 }
 
 /// The port this daemon's Invoke listens on (0: not running).
@@ -225,6 +245,12 @@ fn run_capture(cli: &Path, args: &[&str], timeout: Duration) -> (bool, String) {
     (ok, text)
 }
 
+/// `tailscale serve status --json`, read.
+fn serve_status(cli: &Path) -> Option<Value> {
+    let (_, out) = run_capture(cli, &["serve", "status", "--json"], Duration::from_secs(8));
+    serde_json::from_str::<Value>(&out).ok()
+}
+
 fn status_json(cli: &Path) -> Option<Value> {
     let (ok, out) = run_capture(cli, &["status", "--json"], Duration::from_secs(8));
     // A stopped or signed-out Tailscale still prints a status document.
@@ -301,10 +327,7 @@ pub fn guide_now() -> Guide {
         return guide_from(bundled, port, false, None, None);
     };
     let status = status_json(&cli).map(|v| parse_status(&v));
-    let serve = {
-        let (_, out) = run_capture(&cli, &["serve", "status", "--json"], Duration::from_secs(8));
-        serde_json::from_str::<Value>(&out).ok()
-    };
+    let serve = serve_status(&cli);
     let mut g = guide_from(bundled, port, true, status.as_ref(), serve.as_ref());
     g.subscribed = subscriptions_now();
     g
@@ -418,8 +441,47 @@ pub fn serve(on: bool) -> ServeOutcome {
 // ---- running Invoke --------------------------------------------------------
 
 fn support_dir() -> Option<PathBuf> {
+    // A daemon on its own state dir keeps its Invoke files there too, so it
+    // never reads or stops the real one's.
+    if let Some(dir) = side_state_dir() {
+        return Some(dir.join("Application Support/Seance"));
+    }
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
     Some(PathBuf::from(home).join("Library/Application Support/Seance"))
+}
+
+/// The user's real home, from the account database (HOME can be a test's).
+fn real_home() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt as _;
+    // SAFETY: getpwuid returns a pointer into static storage or null; its
+    // pw_dir is read and copied at once.
+    unsafe {
+        let pw = libc::getpwuid(libc::getuid());
+        if pw.is_null() || (*pw).pw_dir.is_null() {
+            return None;
+        }
+        let dir = std::ffi::CStr::from_ptr((*pw).pw_dir);
+        Some(PathBuf::from(std::ffi::OsStr::from_bytes(dir.to_bytes())))
+    }
+}
+
+/// `SEANCE_STATE_DIR` when it isn't the user's default one.
+fn side_state_dir() -> Option<PathBuf> {
+    std::env::var_os("SEANCE_STATE_DIR").filter(|d| !d.is_empty())?;
+    let dir = crate::state::state_dir().ok()?;
+    let default = real_home()?.join(".local/share/seance");
+    is_side_instance(Some(&dir), &default, None, None).then_some(dir)
+}
+
+/// A test or side daemon: its own state dir, or a HOME that isn't the user's.
+pub fn is_side_instance(
+    state_dir: Option<&Path>,
+    default_state: &Path,
+    home: Option<&Path>,
+    real_home: Option<&Path>,
+) -> bool {
+    state_dir.is_some_and(|d| d != default_state)
+        || matches!((home, real_home), (Some(h), Some(r)) if h != r)
 }
 
 /// Where this version's Invoke and its Python live.
@@ -615,6 +677,13 @@ fn spawn_invoke(dir: &Path, port: u16) -> Option<std::process::Child> {
 /// Keep Invoke running for as long as this daemon does. Called once at daemon
 /// start; returns at once when this daemon should not run Invoke.
 pub fn start_supervisor() {
+    // Test and side daemons leave Invoke alone unless asked.
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let side = side_state_dir().is_some()
+        || is_side_instance(None, Path::new(""), home.as_deref(), real_home().as_deref());
+    if side && std::env::var("SEANCE_INVOKE_SUPERVISOR").as_deref() != Ok("1") {
+        return;
+    }
     let has_runtime = runtime_dir().is_some_and(|d| has_runtime(&d));
     if !should_start(
         cfg!(target_os = "macos"),
@@ -636,7 +705,7 @@ fn supervise(dir: &Path) {
     loop {
         let rec = read_record();
         let prev = rec["port"].as_u64().map(|p| p as u16);
-        let Some(port) = pick_port(prev, port_is_free) else {
+        let Some(port) = pick_port(default_port(), prev, port_is_free) else {
             std::thread::sleep(Duration::from_secs(30));
             continue;
         };
@@ -651,9 +720,12 @@ fn supervise(dir: &Path) {
         rec["port"] = json!(port);
         write_record(&rec);
         RUNNING_PORT.store(port, Ordering::SeqCst);
-        // The phone link was on and the port moved: point it at the new one.
-        if rec["link"] == true && prev != Some(port) {
-            let _ = serve(true);
+        // The port moved: point the phone link at the new one.
+        if prev.is_some_and(|p| p != port) {
+            let serve_now = find_tailscale().and_then(|c| serve_status(&c));
+            if should_repoint(rec["link"] == true, serve_now.as_ref(), prev, port) {
+                let _ = serve(true);
+            }
         }
         let _ = child.wait();
         RUNNING_PORT.store(0, Ordering::SeqCst);

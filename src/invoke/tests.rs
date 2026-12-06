@@ -27,14 +27,56 @@ fn only_the_macs_own_hub_starts_invoke() {
 }
 
 #[test]
-fn the_port_stays_put_unless_it_is_taken() {
+fn the_default_port_comes_back_once_it_is_free() {
     let free = |taken: &'static [u16]| move |p: u16| !taken.contains(&p);
-    assert_eq!(pick_port(None, free(&[])), Some(DEFAULT_PORT));
-    // The last port wins while it is free, so a phone link keeps working.
-    assert_eq!(pick_port(Some(9700), free(&[])), Some(9700));
-    assert_eq!(pick_port(Some(9700), free(&[9700])), Some(DEFAULT_PORT));
-    assert_eq!(pick_port(None, free(&[9667, 9668])), Some(9669));
-    assert_eq!(pick_port(None, |_| false), None);
+    let pick = |prev, f: &dyn Fn(u16) -> bool| pick_port(DEFAULT_PORT, prev, f);
+    assert_eq!(pick(None, &free(&[])), Some(DEFAULT_PORT));
+    // One busy moment moved it to 9668; once 9667 is free it goes back.
+    assert_eq!(pick(Some(9668), &free(&[])), Some(DEFAULT_PORT));
+    // While the default is taken, the last port wins over the next free one.
+    assert_eq!(pick(Some(9700), &free(&[9667])), Some(9700));
+    assert_eq!(pick(Some(9700), &free(&[9667, 9700])), Some(9668));
+    assert_eq!(pick(None, &free(&[9667, 9668])), Some(9669));
+    assert_eq!(pick(None, &|_| false), None);
+    // A side instance's own default.
+    assert_eq!(pick_port(19667, Some(9667), free(&[])), Some(19667));
+}
+
+#[test]
+fn serve_is_repointed_only_when_it_targets_the_old_port_or_the_link_is_on() {
+    let serve = |port: u16| json!({"Web": {"mac.tail0000.ts.net:8443": {"Handlers": {"/": {"Proxy": format!("http://127.0.0.1:{port}")}}}}});
+    // Serve still on the old port, no link flag: re-point.
+    assert!(should_repoint(false, Some(&serve(9667)), Some(9667), 9668));
+    // Serve points elsewhere, or there is none: leave it.
+    assert!(!should_repoint(false, Some(&serve(9700)), Some(9667), 9668));
+    assert!(!should_repoint(false, None, Some(9667), 9668));
+    // The link was turned on here: re-point as before.
+    assert!(should_repoint(true, None, Some(9667), 9668));
+    // The port didn't move, or there was no old one: nothing to do.
+    assert!(!should_repoint(true, Some(&serve(9667)), Some(9667), 9667));
+    assert!(!should_repoint(true, Some(&serve(9667)), None, 9668));
+}
+
+#[test]
+fn a_test_state_dir_or_home_is_a_side_instance() {
+    let default = Path::new("/Users/me/.local/share/seance");
+    let me = Some(Path::new("/Users/me"));
+    assert!(!is_side_instance(None, default, me, me));
+    assert!(!is_side_instance(Some(default), default, me, me));
+    assert!(is_side_instance(
+        Some(Path::new("/tmp/t1")),
+        default,
+        me,
+        me
+    ));
+    assert!(is_side_instance(
+        None,
+        default,
+        Some(Path::new("/tmp/home")),
+        me
+    ));
+    // No HOME at all (a bare launchd job) is not a side instance.
+    assert!(!is_side_instance(None, default, None, me));
 }
 
 #[test]
