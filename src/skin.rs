@@ -260,6 +260,9 @@ mod shots {
         /// Castle's selected row at the app's heights, so the chain's short
         /// sides show at each.
         ChainRows,
+        /// Undo close: two panes, the worker pane open or closed, and the
+        /// card's time left when it shows.
+        Undo(bool, Option<&'static str>),
     }
 
     struct Shot(Scene);
@@ -315,6 +318,45 @@ mod shots {
                         false,
                         Some(MeBubble { bg: *bg, ink: *ink }),
                     ))
+                }
+                Scene::Undo(open, left) => {
+                    crate::theme::set_active_for_test("castle");
+                    row.relative()
+                        .child(pane(
+                            "lead · claude",
+                            false,
+                            None,
+                            &[
+                                "Build is green. Starting the dev server in web · zsh.",
+                                "",
+                                "Next: check the new map legend at :5173",
+                            ],
+                        ))
+                        .child(div().flex_1().min_w_0().flex().when(*open, |d| {
+                            d.child(pane(
+                                "worker · zsh",
+                                true,
+                                None,
+                                &[
+                                    "$ cargo test -p seance-core",
+                                    "test result: FAILED. 41 passed;",
+                                    "$ git stash list | grep error",
+                                    "$ _",
+                                ],
+                            ))
+                        }))
+                        .children((*left).map(|l| {
+                            div()
+                                .absolute()
+                                .bottom_4()
+                                .right_4()
+                                .child(crate::app::undo_card_el(
+                                    "web · zsh",
+                                    l,
+                                    |_, _, _| {},
+                                    |_, _, _| {},
+                                ))
+                        }))
                 }
                 Scene::ChainRows => {
                     crate::theme::set_active_for_test("castle");
@@ -1371,6 +1413,33 @@ mod shots {
                 330.,
                 460.,
                 &crop,
+            );
+        }
+    }
+
+    /// Undo close frames (open, closed with the card counting down, reopened).
+    #[test]
+    #[ignore = "writes PNGs via headless Metal; run with --ignored"]
+    fn undo_shots() {
+        let dir = std::env::var("SKIN_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::path::PathBuf::from("shots"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let frames: [(bool, Option<&'static str>); 7] = [
+            (true, None),
+            (false, Some("10:00")),
+            (false, Some("9:59")),
+            (false, Some("9:58")),
+            (false, Some("9:57")),
+            (true, None),
+            (true, None),
+        ];
+        for (i, (open, left)) in frames.into_iter().enumerate() {
+            render(
+                Scene::Undo(open, left),
+                1180.,
+                300.,
+                &dir.join(format!("undo-{i}.png")),
             );
         }
     }

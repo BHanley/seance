@@ -59,6 +59,9 @@ mod stage;
 mod stage_parse;
 mod tiles;
 mod torches;
+mod undo_card;
+#[cfg(test)]
+pub(crate) use undo_card::undo_card_el;
 mod updatebar;
 mod util;
 mod views;
@@ -373,6 +376,8 @@ pub struct SeanceApp {
     quicklaunch_editor: Option<quicklaunch::QuickLaunchEditor>,
     /// The sign-in card (first run, and the corner "sign in again" one).
     signin: signin::Ui,
+    /// Undo close: the corner card for a pane just closed.
+    undo: undo_card::Undo,
     /// Settings > "Use Seance on your phone".
     phone: phone::Phone,
     afk: afk_ui::AfkUi,
@@ -637,6 +642,7 @@ impl SeanceApp {
             quicklaunch_checked: None,
             quicklaunch_editor: None,
             signin: signin::Ui::default(),
+            undo: undo_card::Undo::default(),
             phone: phone::Phone::default(),
             afk: afk_ui::AfkUi::default(),
             welcome: welcome::Welcome::default(),
@@ -1333,6 +1339,8 @@ impl SeanceApp {
                     cx.notify();
                 }
             }
+            GuiEvent::PaneClosed { slug, label } => self.undo_closed(slug, label, cx),
+            GuiEvent::ClosedGone { slug } => self.undo_gone(&slug, cx),
             GuiEvent::PaneKilled { slug } => {
                 self.panes.retain(|p| p.slug != slug);
                 // Every window hears this, so the local cache is enough.
@@ -1530,6 +1538,10 @@ impl SeanceApp {
                 // An older same-version daemon doesn't know the request: copies
                 // just stay local, with no sticky bar.
                 eprintln!("[seance gui] daemon lacks share_clip: {message}");
+            }
+            GuiEvent::Error { message } if message.contains("unknown variant `reopen_closed`") => {
+                // An older same-version daemon doesn't know undo: no sticky bar.
+                eprintln!("[seance gui] daemon lacks reopen_closed: {message}");
             }
             GuiEvent::Error { message } => {
                 eprintln!("[seance gui] daemon error: {message}");
@@ -3574,6 +3586,7 @@ impl Render for SeanceApp {
             .children(self.render_palette(cx))
             .children(self.render_quicklaunch_editor(cx))
             .children(self.render_signin(cx))
+            .children(self.render_undo(cx))
             .children(self.render_phone(window, cx))
             .children(self.render_welcome(cx))
             .children(self.render_update_bar(cx))

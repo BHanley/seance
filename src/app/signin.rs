@@ -855,7 +855,7 @@ impl SeanceApp {
                     .bg(gpui::black().opacity(0.5))
                     .occlude()
             } else {
-                wrap.bottom_4().right_4()
+                wrap.bottom(self.corner_bottom()).right_4()
             }
             .child(card)
             .into_any_element(),
@@ -983,7 +983,7 @@ impl SeanceApp {
         div()
             .id("signed-out-cards")
             .absolute()
-            .bottom_4()
+            .bottom(self.corner_bottom())
             .right_4()
             .flex()
             .flex_col()
@@ -1014,7 +1014,7 @@ impl SeanceApp {
         div()
             .id("relogin-card")
             .absolute()
-            .bottom_4()
+            .bottom(self.corner_bottom())
             .right_4()
             .w(px(340.))
             .flex()
