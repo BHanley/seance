@@ -1751,3 +1751,53 @@ fn a_shared_copy_reaches_the_other_windows_only() {
         let _ = std::fs::remove_dir_all(&scratch);
     });
 }
+
+#[test]
+fn closing_a_pane_offers_undo_and_remembers_its_spot() {
+    with_test_state_dir("gui-undo", || {
+        let scratch = temp_scratch("gui-undo");
+        let (mut eng, _rx) = Engine::bare_for_test(scratch.clone());
+        eng.push_stub_pane("a", "lab");
+        eng.push_stub_pane("b", "lab");
+        eng.push_stub_pane("c", "lab");
+        let g = FakeGui::attach_to(&mut eng);
+        g.drain();
+
+        eng.handle_gui(GuiRequest::Kill { pane: "b".into() }, &g.id);
+        let closed = g.drain().into_iter().find_map(|e| match e {
+            GuiEvent::PaneClosed { slug, label } => Some((slug, label)),
+            _ => None,
+        });
+        let (slug, label) = closed.expect("the window is told it can undo");
+        assert_eq!(slug, "b");
+        assert!(label.ends_with("· b"), "{label}");
+        // It returns right before the pane that followed it.
+        assert_eq!(eng.closed.len(), 1);
+        assert_eq!(eng.closed[0].before.as_deref(), Some("c"));
+
+        // A circle's last pane takes the circle with it: no undo offered.
+        eng.push_stub_pane("solo", "other");
+        g.drain();
+        eng.handle_gui(
+            GuiRequest::Kill {
+                pane: "solo".into(),
+            },
+            &g.id,
+        );
+        assert!(!g
+            .drain()
+            .iter()
+            .any(|e| matches!(e, GuiEvent::PaneClosed { .. })));
+        assert_eq!(eng.closed.len(), 1);
+
+        // An agent's ctl kill is not offered for undo.
+        eng.handle_control(ControlRequest::Kill {
+            pane: "c".into(),
+            queue_to: None,
+            scope: None,
+            from: None,
+        });
+        assert_eq!(eng.closed.len(), 1);
+        let _ = std::fs::remove_dir_all(&scratch);
+    });
+}

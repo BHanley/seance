@@ -231,6 +231,24 @@ impl Engine {
         self.persist();
     }
 
+    /// Put a window on a pane that was just started for it: subscribe it to
+    /// the circle, select and focus the pane, send the pane and its first grid.
+    pub(super) fn show_spawned(&mut self, window_id: &str, ws: &str, slug: &str) {
+        self.subscribe_conn(window_id, ws);
+        if let Some(c) = self.gui_conns.iter_mut().find(|c| c.id == window_id) {
+            c.selected_workspace = Some(ws.to_string());
+            c.focused_pane = Some(slug.to_string());
+        }
+        self.selected_workspace = Some(ws.to_string());
+        self.focused_pane = Some(slug.to_string());
+        if let Some(info) = self.pane_infos().into_iter().find(|p| p.slug == slug) {
+            self.send_to(window_id, GuiEvent::PaneSpawned { pane: info });
+        }
+        if let Some(snap) = self.snapshot_pane(slug) {
+            self.broadcast_grid(snap);
+        }
+    }
+
     fn send_to(&mut self, window_id: &str, ev: GuiEvent) {
         self.gui_conns.retain(|c| {
             if c.id == window_id {
@@ -1702,7 +1720,12 @@ impl Engine {
                     }),
                 }
             }
+            GuiRequest::ReopenClosed { slug } => {
+                self.reopen_closed(&slug, window_id);
+                None
+            }
             GuiRequest::Kill { pane } => {
+                self.remember_closed(&pane);
                 self.kill_pane(&pane);
                 self.broadcast(GuiEvent::PaneKilled { slug: pane });
                 self.persist();

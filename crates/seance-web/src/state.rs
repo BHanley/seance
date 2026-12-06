@@ -937,6 +937,7 @@ impl ClientState {
             GuiEvent::View { .. } => Applied::Nothing,
             // The Mac app's corner card; the phone gets Invoke's Chat alert.
             GuiEvent::SignedOut { .. } => Applied::Nothing,
+            GuiEvent::PaneClosed { .. } | GuiEvent::ClosedGone { .. } => Applied::Nothing,
         }
     }
 }
