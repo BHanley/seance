@@ -501,6 +501,16 @@ fn run_local(args: Vec<String>) -> i32 {
             Err(e) => Err(e),
         },
         "task" | "inbox" => parse_task(sub_args),
+        "open" => {
+            // Login redirects to localhost only work on the pane's own machine.
+            if let [url] = sub_args.as_slice() {
+                if seance_core::openroute::is_loopback_url(url) {
+                    crate::sysopen::open_blocking(url);
+                    return 0;
+                }
+            }
+            parse_open(sub_args)
+        }
         "note" => parse_note(sub_args),
         "finish" => parse_finish(sub_args),
         "wait" => {

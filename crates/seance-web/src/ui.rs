@@ -117,6 +117,7 @@ type KeySink = Rc<RefCell<Vec<KeyClosure>>>;
 const KILL_CONFIRM_MS: f64 = 2000.0;
 /// Toast lifetime before the fade-out starts.
 const TOAST_MS: i32 = 5000;
+const LINK_TOAST_MS: i32 = 30_000;
 /// Quicklaunch config on the DAEMON machine (tilde expands daemon-side, so a
 /// thin client sees the same strip as the local GUI).
 const QUICKLAUNCH_PATH: &str = "~/.config/seance/quicklaunch.json";
@@ -1983,12 +1984,20 @@ impl Chrome {
     /// Transient message, bottom-center. Errors (heuristic on the text) get the
     /// danger tint. Fades and removes itself after 5s.
     pub fn toast(&mut self, message: &str) {
-        if let Err(e) = self.toast_inner(message) {
+        if let Err(e) = self.toast_inner(message, None) {
             log("chrome: toast failed", &e);
         }
     }
 
-    fn toast_inner(&mut self, message: &str) -> Result<(), JsValue> {
+    /// A toast that is a link: a tap opens `url` in a new tab. Stays up longer
+    /// than a plain toast so a thumb can reach it.
+    pub fn toast_link(&mut self, message: &str, url: &str) {
+        if let Err(e) = self.toast_inner(message, Some(url)) {
+            log("chrome: toast failed", &e);
+        }
+    }
+
+    fn toast_inner(&mut self, message: &str, link: Option<&str>) -> Result<(), JsValue> {
         let lower = message.to_lowercase();
         let is_err = [
             "error",
@@ -2000,12 +2009,22 @@ impl Chrome {
         ]
         .iter()
         .any(|k| lower.contains(k));
+        let class = match (link.is_some(), is_err) {
+            (true, _) => "toast link",
+            (false, true) => "toast error",
+            (false, false) => "toast",
+        };
         let el = text_el(
             &self.doc,
-            "div",
-            if is_err { "toast error" } else { "toast" },
+            if link.is_some() { "a" } else { "div" },
+            class,
             message,
         )?;
+        if let Some(url) = link {
+            el.set_attribute("href", url)?;
+            el.set_attribute("target", "_blank")?;
+            el.set_attribute("rel", "noopener")?;
+        }
         self.toasts.append_child(&el)?;
 
         let fade = el.clone();
@@ -2022,7 +2041,14 @@ impl Chrome {
             }
         });
         self.win
-            .set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), TOAST_MS)?;
+            .set_timeout_with_callback_and_timeout_and_arguments_0(
+                cb.unchecked_ref(),
+                if link.is_some() {
+                    LINK_TOAST_MS
+                } else {
+                    TOAST_MS
+                },
+            )?;
         Ok(())
     }
 

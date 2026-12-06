@@ -1648,3 +1648,67 @@ fn a_turn_you_typed_for_clears_a_blocked_status() {
         let _ = std::fs::remove_dir_all(&scratch);
     });
 }
+
+#[test]
+fn open_lands_on_the_window_with_the_newest_activity() {
+    with_test_state_dir("gui-open", || {
+        let scratch = temp_scratch("gui-open");
+        let (mut eng, _rx) = Engine::bare_for_test(scratch.clone());
+        eng.push_stub_pane("worker-a", "lab");
+        let a = FakeGui::attach_to(&mut eng);
+        let b = FakeGui::attach_to(&mut eng);
+        a.drain();
+        b.drain();
+        let open = |eng: &mut Engine| {
+            eng.handle_control(ControlRequest::Open {
+                target: "https://example.com".into(),
+                scope: None,
+                from: None,
+            })
+        };
+        let opened = |g: &FakeGui| {
+            g.drain().iter().any(
+                |e| matches!(e, GuiEvent::OpenTarget { target } if target == "https://example.com"),
+            )
+        };
+
+        // With no activity yet the newest connection wins, until someone types.
+        assert!(open(&mut eng).ok);
+        assert!(opened(&b) && !opened(&a));
+
+        eng.handle_gui(
+            GuiRequest::Input {
+                pane: "worker-a".into(),
+                bytes_b64: "eA==".into(),
+            },
+            &a.id,
+        );
+        a.drain();
+        assert!(open(&mut eng).ok);
+        assert!(opened(&a) && !opened(&b));
+
+        // A window that reconnects doesn't steal the link from the active one.
+        let c = FakeGui::attach_to(&mut eng);
+        c.drain();
+        assert!(open(&mut eng).ok);
+        assert!(opened(&a) && !opened(&c));
+
+        // A file that isn't on the daemon's machine is refused with one line.
+        let r = eng.handle_control(ControlRequest::Open {
+            target: "/no/such/seance-open-file.png".into(),
+            scope: None,
+            from: None,
+        });
+        assert!(!r.ok && r.error.unwrap().contains("isn't on this machine"));
+        assert!(a.drain().is_empty() && b.drain().is_empty());
+
+        // Nobody watching: say so instead of dropping the link.
+        drop(a);
+        drop(b);
+        drop(c);
+        eng.prune_dead_guis();
+        let r = open(&mut eng);
+        assert!(!r.ok && r.error.unwrap().contains("no Seance window"));
+        let _ = std::fs::remove_dir_all(&scratch);
+    });
+}

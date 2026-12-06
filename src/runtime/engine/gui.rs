@@ -56,6 +56,16 @@ pub(super) struct GuiConn {
     /// receiver's decode fails and it asks for a refresh — the error path is a
     /// resync, not a corrupted screen.
     based: HashSet<String>,
+    /// Newest human activity on this window (typing, picking a pane), as a
+    /// process-wide tick. `seance open` lands on the highest one. Comes from
+    /// the daemon's own connection, never from anything the network claims.
+    active_tick: u64,
+}
+
+static ACTIVITY_TICK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn next_tick() -> u64 {
+    ACTIVITY_TICK.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Cached last broadcast for damage detection (Arc so we don't clone every push).
@@ -83,8 +93,36 @@ impl Engine {
             view: None,
             subscriptions: HashSet::new(),
             based: HashSet::new(),
+            // Only Input and SetFocus count as activity; a window that just
+            // (re)connected must not outrank the one being used.
+            active_tick: 0,
         });
         id
+    }
+
+    fn touch_window(&mut self, window_id: &str) {
+        if let Some(c) = self.gui_conns.iter_mut().find(|c| c.id == window_id) {
+            c.active_tick = next_tick();
+        }
+    }
+
+    /// `seance open`: push the target to the window being watched. Returns its id.
+    pub(super) fn open_on_viewer(&mut self, target: &str) -> Result<String, String> {
+        let windows: Vec<(&str, u64)> = self
+            .gui_conns
+            .iter()
+            .map(|c| (c.id.as_str(), c.active_tick))
+            .collect();
+        let Some(id) = seance_core::openroute::pick_viewer(&windows).map(str::to_string) else {
+            return Err("open: no Seance window or phone is connected".into());
+        };
+        self.send_to(
+            &id,
+            GuiEvent::OpenTarget {
+                target: target.to_string(),
+            },
+        );
+        Ok(id)
     }
 
     /// Test-only: this window's subscription set, ordered like the wire.
@@ -1395,6 +1433,7 @@ impl Engine {
                 });
             }
             GuiRequest::Input { pane, bytes_b64 } => {
+                self.touch_window(window_id);
                 // Typing into a sleeping pane wakes it — same rule as ctl send.
                 // Scrolling deliberately does not: reading the frozen frame is
                 // what it's for.
@@ -1750,6 +1789,7 @@ impl Engine {
                 None
             }
             GuiRequest::SetFocus { pane, workspace } => {
+                self.touch_window(window_id);
                 let mut workspace_changed = false;
                 let mut flush_ws: Option<String> = None;
                 let mut flush_pane: Option<String> = None;

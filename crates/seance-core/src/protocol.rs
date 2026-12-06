@@ -654,6 +654,12 @@ pub enum GuiEvent {
         pane: String,
         text: String,
     },
+    /// `seance open`: this is the window the human is watching, so open it here.
+    /// A URL or an absolute file path (the native app opens it with the system
+    /// opener; the web app shows it to the phone).
+    OpenTarget {
+        target: String,
+    },
     /// Causal attribution: who last wrote stdin to this pane's PTY.
     InputOrigin {
         pane: String,
