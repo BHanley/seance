@@ -885,6 +885,7 @@ impl Render for RemoteTerminalView {
                                 ghost_text: ghost.map(|g| g.text),
                                 input_origin,
                                 selection,
+                                hits: term.read(cx).find.hits.clone(),
                                 origin_gutter: crate::term_config::get().seance_origin_gutter,
                             }
                         }
@@ -1004,6 +1005,7 @@ impl Render for OverviewThumb {
                             ghost_text: ghost.map(|g| g.text),
                             input_origin,
                             selection: None,
+                            hits: Vec::new(),
                             origin_gutter: false,
                         }
                     },
@@ -1027,6 +1029,8 @@ struct Layout {
     /// Causal tint: who last wrote stdin.
     input_origin: Option<String>,
     selection: Option<TermSelection>,
+    /// Find matches on screen (empty when the bar is closed).
+    hits: Vec<crate::runtime::protocol::SearchHit>,
     /// Left-edge origin rail (full terminal only — thumbs skip it).
     origin_gutter: bool,
 }
@@ -1071,6 +1075,7 @@ struct ShapedPaintCache {
     input_origin: Option<String>,
     /// (start_row, start_col, end_row, end_col) or None.
     selection_key: Option<(u16, u16, u16, u16)>,
+    hits: Vec<crate::runtime::protocol::SearchHit>,
     rects: Vec<(f32, f32, f32, f32, Hsla)>,
     texts: Vec<(f32, f32, ShapedLine)>,
     cursor: (f32, f32, f32, f32),
@@ -1155,6 +1160,7 @@ fn cache_matches(c: &ShapedPaintCache, layout: &Layout) -> bool {
         && c.ghost == layout.ghost_text
         && c.input_origin == layout.input_origin
         && c.selection_key == selection_key(&layout.selection, layout.snap.cols, layout.snap.rows)
+        && c.hits == layout.hits
 }
 
 fn replay_shaped_paint(c: &ShapedPaintCache, window: &mut Window, cx: &mut App) {
@@ -1450,6 +1456,22 @@ fn paint_grid(layout: &Layout, window: &mut Window, cx: &mut App) {
     let in_sel =
         |row: usize, col: usize| sel.is_some_and(|s| s.contains(row, col, sel_cols, sel_rows));
     let sel_bg = SeancePalette::violet_dim().opacity(0.55);
+    // Find matches: 1 = a match, 2 = the current one.
+    let mut hit_cells = vec![
+        0u8;
+        if layout.hits.is_empty() {
+            0
+        } else {
+            rows * cols
+        }
+    ];
+    for h in &layout.hits {
+        for c in h.col as usize..(h.col as usize + h.len as usize).min(cols) {
+            if let Some(slot) = hit_cells.get_mut(h.row as usize * cols + c) {
+                *slot = (*slot).max(if h.current { 2 } else { 1 });
+            }
+        }
+    }
     // Claude's own prose takes the reply colour so it stands apart from
     // tool output, which arrives in the same plain colour.
     // A shell's title means Claude isn't running (`systemctl status` prints
@@ -1496,6 +1518,14 @@ fn paint_grid(layout: &Layout, window: &mut Window, cx: &mut App) {
                 && !cell.inverse
             {
                 style.fg = reply_color;
+            }
+            match hit_cells.get(idx).copied().unwrap_or(0) {
+                2 => {
+                    style.bg = Some(SeancePalette::flame());
+                    style.fg = SeancePalette::bg();
+                }
+                1 => style.bg = Some(SeancePalette::flame().opacity(0.3)),
+                _ => {}
             }
             let selected = in_sel(row, col);
             if selected {
@@ -1641,6 +1671,7 @@ fn paint_grid(layout: &Layout, window: &mut Window, cx: &mut App) {
                 ghost: layout.ghost_text.clone(),
                 input_origin: layout.input_origin.clone(),
                 selection_key: selection_key(&layout.selection, layout.snap.cols, layout.snap.rows),
+                hits: layout.hits.clone(),
                 rects: cache_rects,
                 texts: cache_texts,
                 cursor: (
