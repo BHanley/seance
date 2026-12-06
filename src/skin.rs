@@ -263,6 +263,14 @@ mod shots {
         /// Undo close: two panes, the worker pane open or closed, and the
         /// card's time left when it shows.
         Undo(bool, Option<&'static str>),
+        /// Find bar: query text, status, case on, and the pane's lines as
+        /// (text, hit column, hit length, current) rows.
+        Find(
+            &'static str,
+            &'static str,
+            bool,
+            Vec<(&'static str, Option<(usize, usize, bool)>)>,
+        ),
     }
 
     struct Shot(Scene);
@@ -357,6 +365,71 @@ mod shots {
                                     |_, _, _| {},
                                 ))
                         }))
+                }
+                Scene::Find(query, status, case_on, lines) => {
+                    crate::theme::set_active_for_test("castle");
+                    let mono = |t: String| div().font_family("Menlo").text_size(px(13.)).child(t);
+                    let body = lines.iter().fold(
+                        div().flex_1().p_2().flex().flex_col().text_color(P::text()),
+                        |d, (text, hit)| {
+                            let chars: Vec<char> = text.chars().collect();
+                            let line = match hit {
+                                None => div().flex().flex_row().child(mono(text.to_string())),
+                                Some((c, n, cur)) => div()
+                                    .flex()
+                                    .flex_row()
+                                    .child(mono(chars[..*c].iter().collect()))
+                                    .child(if *cur {
+                                        mono(chars[*c..*c + n].iter().collect())
+                                            .bg(P::flame())
+                                            .text_color(P::bg())
+                                    } else {
+                                        mono(chars[*c..*c + n].iter().collect())
+                                            .bg(P::flame().opacity(0.3))
+                                    })
+                                    .child(mono(chars[*c + n..].iter().collect())),
+                            };
+                            d.child(line)
+                        },
+                    );
+                    let q = if query.is_empty() {
+                        div()
+                            .text_color(P::text_faint())
+                            .child("Find")
+                            .into_any_element()
+                    } else {
+                        div().child(query.to_string()).into_any_element()
+                    };
+                    row.child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .border_2()
+                            .border_color(P::flame())
+                            .bg(P::bg())
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .h(px(26.))
+                                    .px_2()
+                                    .flex()
+                                    .items_center()
+                                    .bg(P::surface())
+                                    .text_sm()
+                                    .child("worker · zsh — cargo test"),
+                            )
+                            .child(crate::app::find_bar_el(
+                                q,
+                                status,
+                                *case_on,
+                                Box::new(|_, _, _| {}),
+                                Box::new(|_, _, _| {}),
+                                Box::new(|_, _, _| {}),
+                                Box::new(|_, _, _| {}),
+                            ))
+                            .child(body),
+                    )
                 }
                 Scene::ChainRows => {
                     crate::theme::set_active_for_test("castle");
@@ -1441,6 +1514,65 @@ mod shots {
                 300.,
                 &dir.join(format!("undo-{i}.png")),
             );
+        }
+    }
+
+    /// Find bar frames (empty, 3 of 3, 2 of 3, 1 of 3 scrolled, no matches).
+    #[test]
+    #[ignore = "writes PNGs via headless Metal; run with --ignored"]
+    fn find_shots() {
+        let dir = std::env::var("SKIN_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::path::PathBuf::from("shots"));
+        std::fs::create_dir_all(&dir).unwrap();
+        type L = Vec<(&'static str, Option<(usize, usize, bool)>)>;
+        let page = |cur: usize| -> L {
+            vec![
+                ("$ cargo test -p seance-core", None),
+                ("   Compiling seance-core v0.28.34", None),
+                ("test links::tests::osc8_span ... ok", None),
+                ("test spaces::tests::move_circle ... FAILED", None),
+                ("test snapshot::tests::roundtrip ... ok", None),
+                ("", None),
+                ("failures:", None),
+                ("---- spaces::tests::move_circle stdout ----", None),
+                (
+                    "thread 'main' panicked: error: no space \"Work\"",
+                    Some((24, 5, cur == 2)),
+                ),
+                ("test result: FAILED. 41 passed; 1 failed", None),
+                ("$ git stash list | grep error", Some((24, 5, cur == 3))),
+                ("$ _", None),
+            ]
+        };
+        let scrolled: L = vec![
+            ("   Compiling seance v0.28.34", None),
+            (
+                "error[E0432]: unresolved import `crate::spaces`",
+                Some((0, 5, true)),
+            ),
+            ("  --> src/app/mod.rs:12:5", None),
+            ("", None),
+            ("$ cargo test -p seance-core", None),
+            ("   Compiling seance-core v0.28.34", None),
+            ("test links::tests::osc8_span ... ok", None),
+            ("test spaces::tests::move_circle ... FAILED", None),
+            (
+                "thread 'main' panicked: error: no space \"Work\"",
+                Some((24, 5, false)),
+            ),
+            ("test result: FAILED. 41 passed; 1 failed", None),
+            ("$ git stash list | grep error", Some((24, 5, false))),
+        ];
+        let frames: Vec<Scene> = vec![
+            Scene::Find("", "", false, page(0)),
+            Scene::Find("error", "3 of 3", false, page(3)),
+            Scene::Find("error", "2 of 3", false, page(2)),
+            Scene::Find("error", "1 of 3", false, scrolled),
+            Scene::Find("zzz", "No matches", false, page(0)),
+        ];
+        for (i, f) in frames.into_iter().enumerate() {
+            render(f, 640., 330., &dir.join(format!("find-{i}.png")));
         }
     }
 

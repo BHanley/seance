@@ -34,6 +34,9 @@ mod alerts;
 pub(crate) mod chat;
 mod chrome;
 mod dock;
+mod findbar;
+#[cfg(test)]
+pub(crate) use findbar::find_bar_el;
 mod header;
 pub(crate) mod kit_ui;
 mod layout;
@@ -1314,6 +1317,21 @@ impl SeanceApp {
             }
             GuiEvent::PaneClosed { slug, label } => self.undo_closed(slug, label, cx),
             GuiEvent::ClosedGone { slug } => self.undo_gone(&slug, cx),
+            GuiEvent::SearchResult {
+                pane,
+                total,
+                current,
+                hits,
+            } => {
+                if let Some(t) = self
+                    .panes
+                    .iter()
+                    .find(|p| p.slug == pane)
+                    .and_then(|p| p.remote_terminal())
+                {
+                    t.update(cx, |t, cx| t.find_result(total, current, hits, cx));
+                }
+            }
             GuiEvent::PaneKilled { slug } => {
                 self.panes.retain(|p| p.slug != slug);
                 // Every window hears this, so the local cache is enough.
@@ -1515,6 +1533,10 @@ impl SeanceApp {
             GuiEvent::Error { message } if message.contains("unknown variant `reopen_closed`") => {
                 // An older same-version daemon doesn't know undo: no sticky bar.
                 eprintln!("[seance gui] daemon lacks reopen_closed: {message}");
+            }
+            GuiEvent::Error { message } if message.contains("unknown variant `search`") => {
+                // An older same-version daemon can't find: no sticky bar.
+                eprintln!("[seance gui] daemon lacks search: {message}");
             }
             GuiEvent::Error { message } => {
                 eprintln!("[seance gui] daemon error: {message}");
@@ -2035,6 +2057,27 @@ impl SeanceApp {
         // Every chrome chord below spells its modifier as ctrl, and as cmd too
         // on macOS — see `chord_modifier_held`.
         let chord_mod = chord_modifier_held(&ks.modifiers, cfg!(target_os = "macos"));
+
+        // cmd+f: find in the active pane's whole scrollback (macOS; ctrl+f is a
+        // terminal key elsewhere).
+        if cfg!(target_os = "macos")
+            && ks.modifiers.platform
+            && !ks.modifiers.control
+            && !ks.modifiers.shift
+            && !ks.modifiers.alt
+            && key == "f"
+        {
+            let term = self
+                .active_slug
+                .as_deref()
+                .and_then(|s| self.panes.iter().find(|p| p.slug == s))
+                .and_then(|p| p.remote_terminal().cloned());
+            if let Some(term) = term {
+                term.update(cx, |t, cx| t.find_open(window, cx));
+                cx.stop_propagation();
+                return;
+            }
+        }
 
         // New circle / New space (the "+" menu's chords). Not while a name is
         // being typed, where they would leave that field behind.

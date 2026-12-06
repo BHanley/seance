@@ -985,6 +985,7 @@ pub(super) fn render_pane(
                         .child("▣"),
                 ),
         )
+        .children(super::findbar::pane_find_bar(pane, cx))
         .child(body)
 }
 

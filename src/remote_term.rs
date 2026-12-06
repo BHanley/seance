@@ -5,11 +5,29 @@
 
 use std::sync::{Arc, Mutex};
 
-use gpui::{Context, EventEmitter};
+use gpui::{AppContext as _, Context, Entity, EventEmitter, Focusable as _, Window};
+use gpui_component::input::{InputEvent, InputState};
 
 use crate::gui_client::GuiClient;
+use crate::runtime::protocol::{GuiRequest, SearchHit};
 use crate::runtime::snapshot::{GhostSnap, GridSnapshot};
 use crate::term_shared::{Ghost, TerminalEvent};
+
+/// The find bar's state for one pane (cmd+f).
+#[derive(Default)]
+pub struct Find {
+    pub open: bool,
+    pub query: String,
+    pub case: bool,
+    pub total: usize,
+    /// 0-based index of the current match.
+    pub current: usize,
+    /// The matches on screen now, as the daemon last reported them.
+    pub hits: Vec<SearchHit>,
+    pub input: Option<Entity<InputState>>,
+    /// When a frame last re-asked for the matches (output keeps streaming).
+    pub refreshed: Option<std::time::Instant>,
+}
 
 /// Debounce PTY resizes so 1px layout jitter can't thrash the daemon.
 struct ResizeGate {
@@ -79,6 +97,7 @@ pub struct RemoteTerminal {
     /// Who last wrote stdin — drives the causal left-gutter tint.
     pub last_input_origin: Option<String>,
     client: Arc<GuiClient>,
+    pub find: Find,
     rev: u64,
     resize: Mutex<ResizeGate>,
     /// While set, layout measurements are not sent: the tile on screen is not
@@ -94,6 +113,7 @@ impl RemoteTerminal {
             ghost: None,
             last_input_origin: None,
             client,
+            find: Find::default(),
             rev: 0,
             hold_resize: std::sync::atomic::AtomicBool::new(false),
             resize: Mutex::new(ResizeGate {
@@ -170,6 +190,17 @@ impl RemoteTerminal {
         // frame-scheduling latency without needing keystrokes.
         crate::latency_probe::mark("g_frame", &self.slug);
         self.snapshot = Arc::new(snap);
+        // New output moves the matches: re-ask while the bar is open, at most
+        // a few times a second.
+        if self.find.open
+            && self
+                .find
+                .refreshed
+                .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(250))
+        {
+            self.find.refreshed = Some(std::time::Instant::now());
+            self.find_run(Some(self.find.current), false);
+        }
         cx.emit(TerminalEvent::Wakeup);
         // All visible panes paint live. Visibility is enforced upstream
         // (daemon skips other workspaces; GUI drops their grids). The old
@@ -310,6 +341,95 @@ impl RemoteTerminal {
 
     pub fn scroll_lines(&self, delta: i32) {
         let _ = self.client.scroll(&self.slug, delta);
+        // The matches on screen moved with the scroll: ask again, without
+        // scrolling back to the current one.
+        if self.find.open {
+            self.find_run(Some(self.find.current), false);
+        }
+    }
+
+    /// Ask the daemon to search the whole scrollback for the current query.
+    pub fn find_run(&self, index: Option<usize>, reveal: bool) {
+        if self.find.query.is_empty() {
+            return;
+        }
+        let _ = self.client.send(GuiRequest::Search {
+            pane: self.slug.clone(),
+            query: self.find.query.clone(),
+            case: self.find.case,
+            index,
+            reveal,
+        });
+    }
+
+    /// The daemon's answer: how many, which is current, which are on screen.
+    pub fn find_result(
+        &mut self,
+        total: usize,
+        current: usize,
+        hits: Vec<SearchHit>,
+        cx: &mut Context<Self>,
+    ) {
+        self.find.total = total;
+        self.find.current = current;
+        self.find.hits = hits;
+        cx.notify();
+    }
+
+    /// cmd+f: show the bar and put the caret in it.
+    pub fn find_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find.open = true;
+        let input = match self.find.input.clone() {
+            Some(i) => i,
+            None => {
+                let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find"));
+                cx.subscribe_in(
+                    &input,
+                    window,
+                    |this, input, ev: &InputEvent, _, cx| match ev {
+                        InputEvent::Change => {
+                            this.find.query = input.read(cx).value().to_string();
+                            if this.find.query.is_empty() {
+                                this.find.total = 0;
+                                this.find.hits.clear();
+                                cx.notify();
+                            } else {
+                                this.find_run(None, true);
+                            }
+                        }
+                        InputEvent::PressEnter { shift, .. } => this.find_step(!shift, cx),
+                        _ => {}
+                    },
+                )
+                .detach();
+                self.find.input = Some(input.clone());
+                input
+            }
+        };
+        let handle = input.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+
+    /// Next (or previous) match, wrapping; scrolls to it.
+    pub fn find_step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let next = seance_core::search::step(self.find.current, self.find.total, forward);
+        self.find.current = next;
+        self.find_run(Some(next), true);
+        cx.notify();
+    }
+
+    pub fn find_toggle_case(&mut self, cx: &mut Context<Self>) {
+        self.find.case = !self.find.case;
+        self.find_run(None, true);
+        cx.notify();
+    }
+
+    pub fn find_close(&mut self, cx: &mut Context<Self>) {
+        self.find.open = false;
+        self.find.total = 0;
+        self.find.hits.clear();
+        cx.notify();
     }
 
     pub fn scroll_to_bottom(&self) {

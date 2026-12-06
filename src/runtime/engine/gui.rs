@@ -1543,6 +1543,32 @@ impl Engine {
                 }
                 self.snapshot_pane(&pane).map(|s| Self::grid_event(s, None))
             }
+            GuiRequest::Search {
+                pane,
+                query,
+                case,
+                index,
+                reveal,
+            } => {
+                let found = self
+                    .session_mut(&pane)
+                    .map(|s| s.search(&query, case, index, reveal))?;
+                let (total, current, hits) = found;
+                self.send_to(
+                    window_id,
+                    GuiEvent::SearchResult {
+                        pane: pane.clone(),
+                        total,
+                        current,
+                        hits,
+                    },
+                );
+                if reveal {
+                    self.snapshot_pane(&pane).map(|s| Self::grid_event(s, None))
+                } else {
+                    None
+                }
+            }
             GuiRequest::ScrollBottom { pane } => {
                 if let Some(s) = self.session_mut(&pane) {
                     s.scroll_to_bottom();

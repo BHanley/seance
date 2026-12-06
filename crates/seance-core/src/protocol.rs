@@ -175,6 +175,15 @@ mod hello_tests {
     }
 }
 
+/// One search match on screen: viewport row, first column, width in columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchHit {
+    pub row: u16,
+    pub col: u16,
+    pub len: u16,
+    pub current: bool,
+}
+
 /// Client → daemon on a GUI connection (JSON lines after hello).
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -262,6 +271,16 @@ pub enum GuiRequest {
     /// `slug` is the closed pane's old slug; empty means the newest one.
     ReopenClosed {
         slug: String,
+    },
+    /// Find `query` in the pane's whole scrollback. The daemon answers with
+    /// `SearchResult`; `index` picks the current match (None = the newest) and
+    /// `reveal` scrolls the pane to show it.
+    Search {
+        pane: String,
+        query: String,
+        case: bool,
+        index: Option<usize>,
+        reveal: bool,
     },
     SetTiled {
         pane: String,
@@ -569,6 +588,14 @@ pub enum GuiEvent {
     /// That closed pane is back, or can no longer come back.
     ClosedGone {
         slug: String,
+    },
+    /// Answer to `Search`: how many matches in all, which one is current, and
+    /// the ones on screen now.
+    SearchResult {
+        pane: String,
+        total: usize,
+        current: usize,
+        hits: Vec<SearchHit>,
     },
     PaneExited {
         slug: String,
