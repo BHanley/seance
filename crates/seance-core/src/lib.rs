@@ -19,6 +19,7 @@ pub mod circle_state;
 pub mod control;
 pub mod input;
 pub mod links;
+pub mod openroute;
 pub mod protocol;
 pub mod replay;
 pub mod replies;

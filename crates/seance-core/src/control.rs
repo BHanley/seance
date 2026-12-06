@@ -644,6 +644,15 @@ pub enum ControlRequest {
         from: Option<String>,
     },
 
+    /// Open a URL or file on the window the human is watching (or their phone).
+    Open {
+        target: String,
+        #[serde(default)]
+        scope: Option<String>,
+        #[serde(default)]
+        from: Option<String>,
+    },
+
     /// Append (or overwrite) a note on a pane's scratchpad with attribution.
     Note {
         #[serde(alias = "session")]
@@ -778,6 +787,7 @@ impl ControlRequest {
             | Self::Doctor { from, .. }
             | Self::Brief { from, .. }
             | Self::Note { from, .. }
+            | Self::Open { from, .. }
             | Self::Finish { from, .. }
             | Self::Roster { from, .. }
             | Self::Space { from, .. }
@@ -862,6 +872,7 @@ impl ControlRequest {
             | Self::Doctor { scope, .. }
             | Self::Brief { scope, .. }
             | Self::Note { scope, .. }
+            | Self::Open { scope, .. }
             | Self::Finish { scope, .. }
             | Self::Roster { scope, .. }
             | Self::Task { scope, .. } => scope.as_deref(),

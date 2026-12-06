@@ -433,6 +433,11 @@ pub(crate) fn with_identity(
         },
         Doctor { .. } => Doctor { scope, from },
         Brief { .. } => Brief { scope, from },
+        Open { target, .. } => Open {
+            target,
+            scope,
+            from,
+        },
         Roster { .. } => Roster { scope, from },
         Note {
             pane, text, append, ..
@@ -651,6 +656,26 @@ pub(crate) fn parse_note(args: Vec<String>) -> Result<ControlRequest, String> {
         pane,
         text,
         append,
+        scope: None,
+        from: None,
+    })
+}
+
+/// `seance open URL|FILE`. A relative file path is made absolute here, because
+/// the window that opens it doesn't share this shell's cwd.
+pub(crate) fn parse_open(args: Vec<String>) -> Result<ControlRequest, String> {
+    let [target] = args.as_slice() else {
+        return Err("open: expected one URL or FILE".into());
+    };
+    let target = match seance_core::openroute::classify(target) {
+        seance_core::openroute::OpenTarget::Url(u) => u,
+        seance_core::openroute::OpenTarget::File(f) => std::path::absolute(&f)
+            .map_err(|e| format!("open: {f}: {e}"))?
+            .to_string_lossy()
+            .into_owned(),
+    };
+    Ok(ControlRequest::Open {
+        target,
         scope: None,
         from: None,
     })
@@ -1252,6 +1277,20 @@ mod tests {
                     ("new name", Some("term-4"))
                 );
             }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn open_takes_one_target_and_absolutizes_files() {
+        assert!(parse_open(vec![]).is_err());
+        assert!(parse_open(vec!["a".into(), "b".into()]).is_err());
+        match parse_open(vec!["https://x.com".into()]).unwrap() {
+            ControlRequest::Open { target, .. } => assert_eq!(target, "https://x.com"),
+            other => panic!("{other:?}"),
+        }
+        match parse_open(vec!["notes.md".into()]).unwrap() {
+            ControlRequest::Open { target, .. } => assert!(target.starts_with('/')),
             other => panic!("{other:?}"),
         }
     }

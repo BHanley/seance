@@ -244,6 +244,16 @@ impl App {
             }
             Applied::Structure => self.need_rebuild.set(true),
             Applied::Badges => self.badges_dirty.set(true),
+            Applied::Open { target } => {
+                // A phone browser blocks a tab nobody tapped for, so show a link to tap.
+                if let Some(ch) = self.chrome.borrow_mut().as_mut() {
+                    if seance_core::openroute::is_web_link(&target) {
+                        ch.toast_link(&format!("Tap to open {target}"), &target);
+                    } else {
+                        ch.toast("Opened a file on the host; it can't open on this device");
+                    }
+                }
+            }
             Applied::RailPrefs { json } => self.adopt_rail_prefs(&json),
             Applied::Error { message } => {
                 if let Some(ch) = self.chrome.borrow_mut().as_mut() {

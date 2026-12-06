@@ -1312,6 +1312,18 @@ input:focus {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   animation: toast-in 140ms ease-out;
 }
+/* On a phone the round buttons sit along the bottom; keep toasts above them. */
+@media (max-width: 600px) {
+  #toasts {
+    bottom: 96px;
+  }
+}
+.toast.link {
+  pointer-events: auto;
+  color: var(--accent, var(--text));
+  text-decoration: underline;
+  word-break: break-all;
+}
 .toast.error {
   color: var(--danger);
   border-color: var(--danger);
