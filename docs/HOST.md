@@ -18,7 +18,7 @@ a moment to produce, or you only want it occasionally — it's a menu.
 
 ## Fail closed
 
-- No `~/.config/seance/host.json` and no default adapter → no strip, no menus.
+- No `~/.config/seance/host.json` → no strip, no menus.
 - Poll command missing / non-zero / bad JSON → strip omitted (or last good kept).
 - `list_cmd` failing → the dropdown says why, in red, and stays open.
 - Core seance never depends on host success for panes / daemon / ctl.
@@ -124,7 +124,7 @@ closes on success, and reopening asks again.
 
 ## Widget: Claude accounts
 
-Adapter: `host/scripts/seance_host_accounts.py` → `claude_accounts.list_accounts` /
+Adapter: `~/work/project/scripts/seance_host_accounts.py` → `claude_accounts.list_accounts` /
 `switch_account`.
 
 Switching updates `~/.claude/.credentials.json` so **new** Claude processes use
@@ -132,7 +132,7 @@ the account. Running panes keep their existing process identity until restarted.
 
 ## Menu: upcoming meetings
 
-Adapter: `host/scripts/seance_host_meetings.py` → the host's meetings list.
+Adapter: `~/work/project/scripts/seance_host_meetings.py` → the host's meetings list.
 
 `list` prints the next 7 days of real meetings grouped by day. `select` opens a
 circle for the chosen one — a claude pane in the host's project — and hands back the

@@ -66,7 +66,7 @@ src/app/               the GPUI app, split by surface:
   layout.rs            layout.json load/save (pure parse/serialize split)
   util.rs              pure helpers (tips, status colors, drag types)
   chrome.rs            render_pane, help overlay, asks/activity/stage strips
-  pads.rs              scratchpad drawer + phone-bind path for status bridge
+  pads.rs              scratchpad drawer
   overview.rs          ctrl+shift+space live map
   sidebar.rs           left rail: filter chips, spaces, then the circles of the
                        space on screen; context menus, host list
@@ -92,7 +92,7 @@ src/runtime/           protocol.rs (re-exports seance-core wire types + the
                        native-only handoff types), snapshot.rs (re-export),
                        pty_session.rs (daemon PTY via alacritty_terminal),
                        recorder.rs
-src/ctl/               the CLI client: mod.rs, parse.rs, wait.rs, print.rs, phone.rs
+src/ctl/               the CLI client: mod.rs, parse.rs, wait.rs, print.rs, prompts.rs
                        remote.rs follows the GUI's saved host via ssh; payload
                        files stay local, other filesystem operations run on host
 src/control.rs         control-plane wire types + serde
@@ -229,7 +229,7 @@ resolution. `ctl whoami` answers from the pane and is the authority.
 (`--badge-only` to skip) with **event-driven wake**; `wait … --cat` /
 `harvest` fan-in harvests pads; `ctl task` / `whoami` re-read inject; exit →
 idle; roster shows **slug**; `--wait-ready` runs profile **boot-clear**;
-`phone` / `prompts` are human-spine ctl surfaces. Cmdlog **survives upgrade**.
+`prompts` is a human-spine ctl surface. Cmdlog **survives upgrade**.
 `sleep`/`wake` put a circle down and bring it back (`runtime/engine/sleep.rs`):
 **only restorable circles** — every pane a claude session with a transcript on
 disk, or a file pane; a shell vetoes its circle. Slept panes keep identity + a
