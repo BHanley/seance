@@ -584,7 +584,20 @@ impl Chrome {
             } else {
                 "empty — move a circle here from its menu"
             };
-            list.append_child(text_el(&doc, "div", "empty-hint", msg)?.unchecked_ref())?;
+            if phone_layout() && !filtered {
+                // Phone: a card that starts a terminal here, not a ctl command.
+                let card = mk(&doc, "button", "empty-card")?;
+                card.set_attribute("type", "button")?;
+                let note = text_el(&doc, "span", "empty-card-msg", "No sessions here yet.")?;
+                card.append_child(note.unchecked_ref())?;
+                let go = text_el(&doc, "span", "empty-card-go", "+ new terminal")?;
+                card.append_child(go.unchecked_ref())?;
+                let actions = self.actions.clone();
+                bind_click(&card, &mut self.structural, move |_| actions.summon())?;
+                list.append_child(&card)?;
+            } else {
+                list.append_child(text_el(&doc, "div", "empty-hint", msg)?.unchecked_ref())?;
+            }
         }
         for ws in &circles {
             self.build_ws_row(&list, state, ws, selected)?;
