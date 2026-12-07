@@ -38,6 +38,28 @@ export function seance_mobile_circle_modes() {
 }
 
 /**
+ * Drop the phone's selection (a tap elsewhere).
+ */
+export function seance_mobile_clear_selection() {
+    wasm.seance_mobile_clear_selection();
+}
+
+/**
+ * The selected text, or (`all`) everything on the shown pane's screen.
+ * @param {boolean} all
+ * @returns {string | undefined}
+ */
+export function seance_mobile_copy_text(all) {
+    const ret = wasm.seance_mobile_copy_text(all);
+    let v1;
+    if (ret[0] !== 0) {
+        v1 = getStringFromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v1;
+}
+
+/**
  * Swipe target: step to the previous (-1) / next (+1) circle.
  * @param {number} delta
  * @returns {boolean}
@@ -48,6 +70,15 @@ export function seance_mobile_cycle_workspace(delta) {
 }
 
 /**
+ * Pinch: this phone's terminal font size now.
+ * @returns {number}
+ */
+export function seance_mobile_font_px() {
+    const ret = wasm.seance_mobile_font_px();
+    return ret;
+}
+
+/**
  * Is the selected circle pinned to the top of the rail? `None` = nothing
  * selected, which is the phone chrome's cue to hide the control.
  * @returns {boolean | undefined}
@@ -55,6 +86,15 @@ export function seance_mobile_cycle_workspace(delta) {
 export function seance_mobile_is_pinned() {
     const ret = wasm.seance_mobile_is_pinned();
     return ret === 0xFFFFFF ? undefined : ret !== 0;
+}
+
+/**
+ * ⤒ Last prompt: the daemon searches the shown pane's scrollback.
+ * @returns {boolean}
+ */
+export function seance_mobile_jump_prompt() {
+    const ret = wasm.seance_mobile_jump_prompt();
+    return ret !== 0;
 }
 
 /**
@@ -85,6 +125,41 @@ export function seance_mobile_move_to_space(space) {
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.seance_mobile_move_to_space(ptr0, len0);
     return ret !== 0;
+}
+
+/**
+ * Rename (`Some`) or close (`None`) the pane the phone is showing.
+ * @param {string | null} [name]
+ * @returns {boolean}
+ */
+export function seance_mobile_pane_edit(name) {
+    var ptr0 = isLikeNone(name) ? 0 : passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    var len0 = WASM_VECTOR_LEN;
+    const ret = wasm.seance_mobile_pane_edit(ptr0, len0);
+    return ret !== 0;
+}
+
+/**
+ * The pane the phone is showing, as its display name. `None` = no pane; the
+ * ⋯ menu then leaves out its pane controls (the tile header that held them
+ * is gone on the phone).
+ * @returns {string | undefined}
+ */
+export function seance_mobile_pane_name() {
+    const ret = wasm.seance_mobile_pane_name();
+    let v1;
+    if (ret[0] !== 0) {
+        v1 = getStringFromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v1;
+}
+
+/**
+ * Pinch released: the next frame sends one Resize for the new size.
+ */
+export function seance_mobile_pinch_end() {
+    wasm.seance_mobile_pinch_end();
 }
 
 /**
@@ -140,6 +215,43 @@ export function seance_mobile_scroll_bottom() {
 }
 
 /**
+ * Drag a selection handle (`end` = the trailing one) to a client point.
+ * @param {boolean} end
+ * @param {number} client_x
+ * @param {number} client_y
+ * @returns {string | undefined}
+ */
+export function seance_mobile_select_drag(end, client_x, client_y) {
+    const ret = wasm.seance_mobile_select_drag(end, client_x, client_y);
+    let v1;
+    if (ret[0] !== 0) {
+        v1 = getStringFromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v1;
+}
+
+/**
+ * Hold on a pane: select the whole wrapped line under the finger
+ * (`phone::line_span`) and return its handle corners.
+ * @param {string} pane
+ * @param {number} client_x
+ * @param {number} client_y
+ * @returns {string | undefined}
+ */
+export function seance_mobile_select_line(pane, client_x, client_y) {
+    const ptr0 = passStringToWasm0(pane, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.seance_mobile_select_line(ptr0, len0, client_x, client_y);
+    let v2;
+    if (ret[0] !== 0) {
+        v2 = getStringFromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v2;
+}
+
+/**
  * Sleep (`true`) or wake the selected circle. Returns its label for the toast.
  * @param {boolean} asleep
  * @returns {string | undefined}
@@ -165,6 +277,25 @@ export function seance_mobile_set_circle_mode(mode, on) {
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.seance_mobile_set_circle_mode(ptr0, len0, on);
     return ret !== 0;
+}
+
+/**
+ * Pinch: set this phone's font size (saved here only), re-fit every pane,
+ * and say what the shown pane fits now: `{"px":18,"cols":34}`. The Resize
+ * that follows is the same one any phone attach sends; a desktop viewer
+ * takes its own size back when it is next activated (`reassert_grid`).
+ * @param {number} px
+ * @param {number} scale
+ * @returns {string | undefined}
+ */
+export function seance_mobile_set_font(px, scale) {
+    const ret = wasm.seance_mobile_set_font(px, scale);
+    let v1;
+    if (ret[0] !== 0) {
+        v1 = getStringFromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v1;
 }
 
 /**
@@ -904,6 +1035,9 @@ function __wbg_get_imports() {
         __wbg_pixelStorei_c844cd0db4f1fde6: function(arg0, arg1, arg2) {
             arg0.pixelStorei(arg1 >>> 0, arg2);
         },
+        __wbg_prepend_bf57fbcabcd38761: function() { return handleError(function (arg0, arg1) {
+            arg0.prepend(arg1);
+        }, arguments); },
         __wbg_preventDefault_b64888c857500682: function(arg0) {
             arg0.preventDefault();
         },
@@ -1225,52 +1359,52 @@ function __wbg_get_imports() {
             return ret;
         },
         __wbindgen_cast_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 355, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 361, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_7a7572f716d75b3b___convert__closures_____invoke___wasm_bindgen_7a7572f716d75b3b___JsValue______true_);
             return ret;
         },
         __wbindgen_cast_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("ClipboardEvent")], shim_idx: 355, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("ClipboardEvent")], shim_idx: 361, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_7a7572f716d75b3b___convert__closures_____invoke___wasm_bindgen_7a7572f716d75b3b___JsValue______true__1);
             return ret;
         },
         __wbindgen_cast_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("CloseEvent")], shim_idx: 355, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("CloseEvent")], shim_idx: 361, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_7a7572f716d75b3b___convert__closures_____invoke___wasm_bindgen_7a7572f716d75b3b___JsValue______true__2);
             return ret;
         },
         __wbindgen_cast_0000000000000004: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 355, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 361, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_7a7572f716d75b3b___convert__closures_____invoke___wasm_bindgen_7a7572f716d75b3b___JsValue______true__3);
             return ret;
         },
         __wbindgen_cast_0000000000000005: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("FocusEvent")], shim_idx: 355, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("FocusEvent")], shim_idx: 361, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_7a7572f716d75b3b___convert__closures_____invoke___wasm_bindgen_7a7572f716d75b3b___JsValue______true__4);
             return ret;
         },
         __wbindgen_cast_0000000000000006: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("KeyboardEvent")], shim_idx: 355, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("KeyboardEvent")], shim_idx: 361, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_7a7572f716d75b3b___convert__closures_____invoke___wasm_bindgen_7a7572f716d75b3b___JsValue______true__5);
             return ret;
         },
         __wbindgen_cast_0000000000000007: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("MessageEvent")], shim_idx: 355, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("MessageEvent")], shim_idx: 361, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_7a7572f716d75b3b___convert__closures_____invoke___wasm_bindgen_7a7572f716d75b3b___JsValue______true__6);
             return ret;
         },
         __wbindgen_cast_0000000000000008: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("MouseEvent")], shim_idx: 355, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("MouseEvent")], shim_idx: 361, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_7a7572f716d75b3b___convert__closures_____invoke___wasm_bindgen_7a7572f716d75b3b___JsValue______true__7);
             return ret;
         },
         __wbindgen_cast_0000000000000009: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("WheelEvent")], shim_idx: 355, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("WheelEvent")], shim_idx: 361, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_7a7572f716d75b3b___convert__closures_____invoke___wasm_bindgen_7a7572f716d75b3b___JsValue______true__8);
             return ret;
         },
         __wbindgen_cast_000000000000000a: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 363, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 369, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_7a7572f716d75b3b___convert__closures_____invoke_______true_);
             return ret;
         },
