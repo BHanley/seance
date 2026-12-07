@@ -14,10 +14,12 @@ BINDGEN="${BINDGEN:-$HOME/.cargo/bin/wasm-bindgen}"
 
 PROFILE="${1:-release}"
 FLAG=""
-TARGET_DIR="target/wasm32-unknown-unknown/debug"
+# A shared CARGO_TARGET_DIR (the Mac builders use one) holds the wasm instead of target/.
+TD="${CARGO_TARGET_DIR:-target}"
+TARGET_DIR="$TD/wasm32-unknown-unknown/debug"
 if [ "$PROFILE" = release ]; then
   FLAG=--release
-  TARGET_DIR="target/wasm32-unknown-unknown/release"
+  TARGET_DIR="$TD/wasm32-unknown-unknown/release"
 fi
 
 "$CARGO" build -p seance-web --target wasm32-unknown-unknown $FLAG
