@@ -1076,6 +1076,12 @@ pub(super) struct ChatState {
     error: Option<String>,
     /// Claude plan usage from the last thread answer; none hides the strip.
     usage: Option<Usage>,
+    /// Circles where agy answers the composer (the Claude | agy toggle),
+    /// kept in [`agy_path`] and read on the first render.
+    agy: HashSet<String>,
+    agy_loaded: bool,
+    /// The composer's placeholder as last set: true is agy's.
+    agy_placeholder: Option<bool>,
     search: Option<Entity<InputState>>,
     /// The masked box on a sign-in card. Its text is cleared the moment it is
     /// sent and is never kept anywhere else.
@@ -1205,7 +1211,7 @@ struct Round {
     quiet: bool,
 }
 
-fn fetch_round(ws: Option<String>, after: Option<i64>) -> Round {
+fn fetch_round(ws: Option<String>, after: Option<i64>, agy: bool) -> Round {
     let mut round = Round {
         circles: None,
         thread: None,
@@ -1218,7 +1224,7 @@ fn fetch_round(ws: Option<String>, after: Option<i64>) -> Round {
         Err(e) => round.error = Some(e.to_string()),
     }
     if let (Some(ws), None) = (ws, &round.error) {
-        round.thread = chat_api::thread(&ws, after)
+        round.thread = chat_api::thread(&ws, after, agy)
             .ok()
             .map(|t| (ws.clone(), t, after.is_some()));
         round.progress = chat_api::progress(&ws).ok().map(|p| (ws, p));
@@ -1499,6 +1505,75 @@ fn ctx_heat(percent: u32) -> Heat {
     }
 }
 
+const PLACEHOLDER_LEAD: &str = "Message the lead";
+const PLACEHOLDER_AGY: &str = "Ask agy";
+
+/// The toggle's agy color, as on the web page.
+fn agy_teal() -> Hsla {
+    gpui::rgb(0x14998a).into()
+}
+
+/// Where the agy picks live: beside the launch choice, a list of circle slugs.
+fn agy_path() -> PathBuf {
+    crate::launch::config_path().with_file_name("chat-agy.json")
+}
+
+fn load_agy() -> HashSet<String> {
+    std::fs::read_to_string(agy_path())
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_agy(picked: &HashSet<String>) -> std::io::Result<()> {
+    let path = agy_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut list: Vec<&String> = picked.iter().collect();
+    list.sort();
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string(&list)?)?;
+    std::fs::rename(&tmp, &path)
+}
+
+/// With agy picked, a message goes as "@agy …" so Invoke's agy path answers
+/// it; one that already says so goes as typed.
+fn to_agy(text: &str) -> String {
+    let said = text
+        .get(..4)
+        .is_some_and(|h| h.eq_ignore_ascii_case("@agy"))
+        && text[4..].starts_with(char::is_whitespace);
+    if said {
+        text.to_string()
+    } else {
+        format!("@agy {text}")
+    }
+}
+
+/// What the usage line shows: agy's quota and its last turn's tokens while
+/// agy answers here, else Claude's plan and the lead's context.
+fn line_usage<'a>(
+    agy: bool,
+    claude: Option<&'a Usage>,
+    thread: Option<&'a Thread>,
+) -> (Option<&'a Usage>, Option<u32>, Option<u64>) {
+    if agy {
+        (
+            thread.and_then(|t| t.agy_usage.as_ref()),
+            None,
+            thread.and_then(|t| t.agy_ctx),
+        )
+    } else {
+        (claude, thread.and_then(|t| t.context), None)
+    }
+}
+
+/// agy's ctx: thousands of tokens, as "47k".
+fn agy_k(tokens: u64) -> String {
+    format!("{}k", (tokens + 500) / 1000)
+}
+
 /// The thin usage line under the thread header, like the phone's: "5h 18% ·
 /// ⟳ 12:50 PM   7d 35% · ⟳ Thu 2 AM   ctx 28%". Numbers go red from 80%, the
 /// last (ctx, the lead's own context and not the plan's) turns yellow from 30%
@@ -1507,6 +1582,7 @@ fn ctx_heat(percent: u32) -> Heat {
 fn usage_strip(
     u: Option<&Usage>,
     context: Option<u32>,
+    agy_ctx: Option<u64>,
     compact: Option<AnyElement>,
 ) -> Option<AnyElement> {
     let part = |label: &str, used: f64, color: gpui::Hsla, resets: Option<(u64, bool)>| {
@@ -1539,6 +1615,15 @@ fn usage_strip(
         context.map(|c| {
             part("ctx", f64::from(c), ctx_heat(c).color(), None)
                 .when(c >= CTX_ORANGE, |d| d.children(compact))
+        }),
+        // agy's: tokens, plain, no heat.
+        agy_ctx.map(|t| {
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child("ctx")
+                .child(div().font_semibold().child(agy_k(t)))
         }),
     ]
     .into_iter()
@@ -2007,7 +2092,8 @@ impl SeanceApp {
         after: Option<i64>,
     ) -> Box<dyn FnOnce() -> Round + Send> {
         if !chat_local::is_local() {
-            return Box::new(move || fetch_round(ws, after));
+            let agy = ws.as_deref().is_some_and(|w| self.agy_on(w));
+            return Box::new(move || fetch_round(ws, after, agy));
         }
         let ask = chat_local::LocalAsk {
             client: Arc::clone(&self.client),
@@ -2182,6 +2268,13 @@ impl SeanceApp {
             }
         }
         chat.usage = thread.usage.clone();
+        if thread.agy_usage.is_none() && chat.agy.contains(&ws) {
+            // A read started before agy was picked: keep agy's numbers shown.
+            if let Some(old) = chat.threads.get(&ws) {
+                thread.agy_usage = old.agy_usage.clone();
+                thread.agy_ctx = thread.agy_ctx.or(old.agy_ctx);
+            }
+        }
         chat.threads.insert(ws, thread);
     }
 
@@ -2737,7 +2830,126 @@ impl SeanceApp {
         }
         input.update(cx, |i, cx| i.set_value("", window, cx));
         let reply = self.chat.reply.clone().filter(|r| r.ws == ws);
+        let text = if self.agy_on(&ws) {
+            to_agy(&text)
+        } else {
+            text
+        };
         self.chat_post_reply(ws, text, None, true, reply, cx);
+    }
+
+    /// agy answers this circle's composer: picked on the toggle, and there is
+    /// a hub to run it (not the no-server chat, not Alerts).
+    fn agy_on(&self, ws: &str) -> bool {
+        self.agy_ready(ws) && self.chat.agy.contains(ws)
+    }
+
+    fn agy_ready(&self, ws: &str) -> bool {
+        !ws.is_empty() && !is_alerts(ws) && !chat_local::is_local()
+    }
+
+    /// Pick who answers the composer in `ws`. agy's usage line needs a read
+    /// that asks for it; Claude's numbers are already here.
+    fn chat_pick_agy(&mut self, ws: String, on: bool, cx: &mut Context<Self>) {
+        // Every window keeps its own copy: start from what the others saved.
+        self.chat.agy = load_agy();
+        let changed = if on {
+            self.chat.agy.insert(ws)
+        } else {
+            self.chat.agy.remove(&ws)
+        };
+        if !changed {
+            return;
+        }
+        if let Err(e) = save_agy(&self.chat.agy) {
+            eprintln!("[seance] agy pick not saved: {e}");
+        }
+        if on {
+            self.chat_refresh(cx);
+        }
+        cx.notify();
+    }
+
+    /// The saved picks, read once; then the composer's placeholder follows
+    /// the open circle's pick.
+    fn agy_sync_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.chat.agy_loaded {
+            self.chat.agy = load_agy();
+            self.chat.agy_loaded = true;
+        }
+        let want = self
+            .chat
+            .selected
+            .as_deref()
+            .is_some_and(|w| self.agy_on(w));
+        let Some(input) = self.chat.input.clone() else {
+            return;
+        };
+        if self.chat.agy_placeholder != Some(want) {
+            self.chat.agy_placeholder = Some(want);
+            let text = if want {
+                PLACEHOLDER_AGY
+            } else {
+                PLACEHOLDER_LEAD
+            };
+            input.update(cx, |i, cx| i.set_placeholder(text, window, cx));
+        }
+    }
+
+    /// The slim "✻ Claude | agy" pill above the text box.
+    fn agy_toggle(&self, ws: &str, cx: &Context<Self>) -> AnyElement {
+        let on = self.agy_on(ws);
+        let seg = |id: &'static str, picked: bool, fill: Hsla, ink: Hsla| {
+            div()
+                .id(id)
+                .px_3()
+                .py_0p5()
+                .rounded_full()
+                .text_xs()
+                .font_semibold()
+                .cursor_pointer()
+                .when(picked, |d| d.bg(fill))
+                .text_color(if picked {
+                    ink
+                } else {
+                    SeancePalette::text_dim()
+                })
+        };
+        let (claude_ws, agy_ws) = (ws.to_string(), ws.to_string());
+        div()
+            .flex()
+            .child(
+                div()
+                    .flex()
+                    .p_0p5()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(SeancePalette::border())
+                    .bg(SeancePalette::bg())
+                    .child(
+                        seg(
+                            "chat-who-claude",
+                            !on,
+                            SeancePalette::surface(),
+                            SeancePalette::text(),
+                        )
+                        .flex()
+                        .gap_1()
+                        .child(div().text_color(gpui::rgb(0xd97757)).child("✻"))
+                        .child("Claude")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.chat_pick_agy(claude_ws.clone(), false, cx)
+                        })),
+                    )
+                    .child(
+                        seg("chat-who-agy", on, agy_teal(), gpui::white())
+                            .child("agy")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.chat_pick_agy(agy_ws.clone(), true, cx)
+                            })),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// Cmd+L: the composer takes the keyboard with the caret after the last character.
@@ -2975,7 +3187,7 @@ impl SeanceApp {
                 InputState::new(window, cx)
                     .auto_grow(1, 6)
                     .submit_on_enter(true)
-                    .placeholder("Message the lead")
+                    .placeholder(PLACEHOLDER_LEAD)
             });
             cx.subscribe_in(
                 &input,
@@ -2995,6 +3207,7 @@ impl SeanceApp {
             window.focus(&focus, cx);
             self.chat.input = Some(input);
         }
+        self.agy_sync_placeholder(window, cx);
         if self.chat.code_input.is_none() {
             let code = cx.new(|cx| {
                 InputState::new(window, cx)
@@ -4834,16 +5047,21 @@ impl SeanceApp {
                 d.relative().children(crate::skin::backdrop(carve::STONE))
             })
             .child(header)
-            .children(usage_strip(
-                self.chat.usage.as_ref(),
-                self.chat.threads.get(&ws).and_then(|t| t.context),
-                self.chat
-                    .threads
-                    .get(&ws)
-                    .and_then(|t| t.context)
-                    .filter(|c| *c >= CTX_ORANGE && !read_only && !chat_local::is_local())
-                    .map(|_| self.compact_button(&ws, cx)),
-            ));
+            .children({
+                let (usage, context, agy_ctx) = line_usage(
+                    self.agy_on(&ws),
+                    self.chat.usage.as_ref(),
+                    self.chat.threads.get(&ws),
+                );
+                usage_strip(
+                    usage,
+                    context,
+                    agy_ctx,
+                    context
+                        .filter(|c| *c >= CTX_ORANGE && !read_only && !chat_local::is_local())
+                        .map(|_| self.compact_button(&ws, cx)),
+                )
+            });
         if let Some(e) = &self.chat.error {
             col = col.child(
                 div()
@@ -4980,6 +5198,12 @@ impl SeanceApp {
         }
         let send_torch = crate::skin::torches()
             && decor::over_send_fits(composer_w, typed.is_empty() || lead_busy, mentioning);
+        let agy = self.agy_on(&ws);
+        let send_fill = if agy {
+            agy_teal()
+        } else {
+            SeancePalette::flame()
+        };
         if lead_busy && !mentioning {
             let stop_ws = ws.clone();
             above = above.child(
@@ -5002,6 +5226,7 @@ impl SeanceApp {
             .map(|d| crate::skin::under(d, crate::skin::STRIP))
             .when(send_torch, |d| d.child(decor::over_send(self.torch_frame)))
             .child(above)
+            .when(self.agy_ready(&ws), |d| d.child(self.agy_toggle(&ws, cx)))
             .child(
                 div()
                     .flex()
@@ -5038,26 +5263,25 @@ impl SeanceApp {
                             .child(Input::new(input).appearance(!carve::on())),
                     )
                     .child(
-                        carve::plate(
-                            div().id("chat-send"),
-                            SeancePalette::flame(),
-                            Stock::Md,
-                            Cut::Control,
-                        )
-                        .flex_none()
-                        .px_3()
-                        .py_1p5()
-                        .text_sm()
-                        .text_color(SeancePalette::bg())
-                        .map(|d| carve::bg(d, SeancePalette::flame()))
-                        // A slick fill is painted, so it dims the whole button.
-                        .when(!carve::slick(), |d| {
-                            d.hover(|s| s.bg(SeancePalette::flame_dim()))
-                        })
-                        .when(carve::slick(), |d| d.hover(|s| s.opacity(0.8)))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, window, cx| this.chat_send(window, cx)))
-                        .child("Send"),
+                        carve::plate(div().id("chat-send"), send_fill, Stock::Md, Cut::Control)
+                            .flex_none()
+                            .px_3()
+                            .py_1p5()
+                            .text_sm()
+                            .text_color(if agy {
+                                gpui::white()
+                            } else {
+                                SeancePalette::bg()
+                            })
+                            .map(|d| carve::bg(d, send_fill))
+                            // A slick fill is painted, so it dims the whole button.
+                            .when(!carve::slick() && !agy, |d| {
+                                d.hover(|s| s.bg(SeancePalette::flame_dim()))
+                            })
+                            .when(carve::slick() || agy, |d| d.hover(|s| s.opacity(0.8)))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, window, cx| this.chat_send(window, cx)))
+                            .child("Send"),
                     ),
             )
             .into_any_element()
@@ -5631,6 +5855,57 @@ mod tests {
     }
 
     #[test]
+    fn agy_picked_sends_through_the_at_agy_path_once() {
+        assert_eq!(super::to_agy("is WAL safe?"), "@agy is WAL safe?");
+        assert_eq!(super::to_agy("@agy is WAL safe?"), "@agy is WAL safe?");
+        assert_eq!(super::to_agy("@AGY\tis it"), "@AGY\tis it");
+        // Not the handle: a helper whose name starts with agy, or a bare @agy.
+        assert_eq!(super::to_agy("@agyx hi"), "@agy @agyx hi");
+        assert_eq!(super::to_agy("@agy"), "@agy @agy");
+    }
+
+    #[test]
+    fn usage_line_follows_who_answers() {
+        use crate::chat_api::{Thread, Usage, UsageWindow};
+        let claude = Usage {
+            five_hour: Some(UsageWindow {
+                used: 40.,
+                resets: None,
+            }),
+            ..Default::default()
+        };
+        let agy = Usage {
+            five_hour: Some(UsageWindow {
+                used: 4.,
+                resets: Some(1),
+            }),
+            ..Default::default()
+        };
+        let t = Thread {
+            context: Some(30),
+            agy_usage: Some(agy.clone()),
+            agy_ctx: Some(46_980),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::line_usage(false, Some(&claude), Some(&t)),
+            (Some(&claude), Some(30), None)
+        );
+        assert_eq!(
+            super::line_usage(true, Some(&claude), Some(&t)),
+            (Some(&agy), None, Some(46_980))
+        );
+        // Before agy's numbers arrive, or its first turn, its parts stay off.
+        let bare = Thread::default();
+        assert_eq!(
+            super::line_usage(true, Some(&claude), Some(&bare)),
+            (None, None, None)
+        );
+        assert_eq!(super::agy_k(46_980), "47k");
+        assert_eq!(super::agy_k(23_338), "23k");
+    }
+
+    #[test]
     fn each_circle_keeps_its_own_unsent_text() {
         use super::park_typed;
         use std::collections::HashMap;
@@ -5963,8 +6238,8 @@ mod tests {
 
     #[test]
     fn usage_strip_hides_without_windows() {
-        assert!(usage_strip(Some(&Usage::default()), None, None).is_none());
-        assert!(usage_strip(None, None, None).is_none());
+        assert!(usage_strip(Some(&Usage::default()), None, None, None).is_none());
+        assert!(usage_strip(None, None, None, None).is_none());
         let one = Usage {
             five_hour: Some(UsageWindow {
                 used: 18.,
@@ -5972,9 +6247,11 @@ mod tests {
             }),
             seven_day: None,
         };
-        assert!(usage_strip(Some(&one), None, None).is_some());
+        assert!(usage_strip(Some(&one), None, None, None).is_some());
         // The lead's context alone is enough to show the strip.
-        assert!(usage_strip(None, Some(28), None).is_some());
+        assert!(usage_strip(None, Some(28), None, None).is_some());
+        // So is agy's last-turn tokens.
+        assert!(usage_strip(None, None, Some(46_980), None).is_some());
         // Calm under 30, yellow from 30, orange from 50 (Compact's threshold).
         assert_eq!(
             [0, 29, 30, 49, 50, 100].map(ctx_heat),
