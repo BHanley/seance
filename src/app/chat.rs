@@ -1530,6 +1530,59 @@ fn agy_teal() -> Hsla {
 }
 
 /// Where the agy picks live: beside the launch choice, a list of circle slugs.
+type OnPick = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App)>;
+
+/// The Claude | agy toggle above the composer; `pick(true)` is agy's click.
+fn who_toggle(on: bool, pick: impl Fn(bool) -> OnPick) -> gpui::Div {
+    let seg = |id: &'static str, picked: bool, fill: Hsla, ink: Hsla| {
+        div()
+            .id(id)
+            .px_3()
+            .py_0p5()
+            .rounded_full()
+            .text_xs()
+            .font_semibold()
+            .cursor_pointer()
+            .when(picked, |d| d.bg(fill))
+            .text_color(if picked {
+                ink
+            } else {
+                SeancePalette::text_dim()
+            })
+    };
+    div().flex().child(
+        div()
+            .flex()
+            .p_0p5()
+            .rounded_full()
+            .border_1()
+            .border_color(SeancePalette::border())
+            .bg(SeancePalette::bg())
+            .child(
+                seg(
+                    "chat-who-claude",
+                    !on,
+                    SeancePalette::surface(),
+                    SeancePalette::text(),
+                )
+                .flex()
+                .gap_1()
+                .child(div().text_color(gpui::rgb(0xd97757)).child("✻"))
+                .child("Claude")
+                .on_click(pick(false)),
+            )
+            .child(
+                seg("chat-who-agy", on, agy_teal(), gpui::white())
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(super::sprite::render_agy_arch(1.))
+                    .child("agy")
+                    .on_click(pick(true)),
+            ),
+    )
+}
+
 fn agy_path() -> PathBuf {
     crate::launch::config_path().with_file_name("chat-agy.json")
 }
@@ -2923,58 +2976,14 @@ impl SeanceApp {
 
     /// The slim "✻ Claude | agy" pill above the text box.
     fn agy_toggle(&self, ws: &str, cx: &Context<Self>) -> AnyElement {
-        let on = self.agy_on(ws);
-        let seg = |id: &'static str, picked: bool, fill: Hsla, ink: Hsla| {
-            div()
-                .id(id)
-                .px_3()
-                .py_0p5()
-                .rounded_full()
-                .text_xs()
-                .font_semibold()
-                .cursor_pointer()
-                .when(picked, |d| d.bg(fill))
-                .text_color(if picked {
-                    ink
-                } else {
-                    SeancePalette::text_dim()
-                })
-        };
-        let (claude_ws, agy_ws) = (ws.to_string(), ws.to_string());
-        div()
-            .flex()
-            .child(
-                div()
-                    .flex()
-                    .p_0p5()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(SeancePalette::border())
-                    .bg(SeancePalette::bg())
-                    .child(
-                        seg(
-                            "chat-who-claude",
-                            !on,
-                            SeancePalette::surface(),
-                            SeancePalette::text(),
-                        )
-                        .flex()
-                        .gap_1()
-                        .child(div().text_color(gpui::rgb(0xd97757)).child("✻"))
-                        .child("Claude")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.chat_pick_agy(claude_ws.clone(), false, cx)
-                        })),
-                    )
-                    .child(
-                        seg("chat-who-agy", on, agy_teal(), gpui::white())
-                            .child("agy")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.chat_pick_agy(agy_ws.clone(), true, cx)
-                            })),
-                    ),
-            )
-            .into_any_element()
+        let (ws, weak) = (ws.to_string(), cx.weak_entity());
+        who_toggle(self.agy_on(&ws), |agy| {
+            let (ws, weak) = (ws.clone(), weak.clone());
+            Box::new(move |_, _, cx| {
+                let _ = weak.update(cx, |this, cx| this.chat_pick_agy(ws.clone(), agy, cx));
+            })
+        })
+        .into_any_element()
     }
 
     /// Cmd+L: the composer takes the keyboard with the caret after the last character.
@@ -6948,6 +6957,52 @@ mod tests {
     /// markdown bubbles shaped like `chat_bubble`'s (the real view needs a
     /// daemon), drawn in gpui's headless window. Compares every message
     /// (what the thread drew before windowing) with [`ThreadWindow`]'s.
+    /// Stills of the Claude | agy toggle, both states:
+    /// `AGY_DIR=out cargo test who_toggle_stills -- --ignored`
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "headless stills; needs AGY_DIR"]
+    fn who_toggle_stills() {
+        use gpui::AppContext as _;
+        use std::sync::Arc;
+
+        struct Shot(bool);
+        impl gpui::Render for Shot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                crate::theme::set_active_for_test("abyssal");
+                div()
+                    .size_full()
+                    .p_3()
+                    .font_family(".SystemUIFont")
+                    .bg(SeancePalette::bg())
+                    .child(who_toggle(self.0, |_| Box::new(|_, _, _| {})))
+            }
+        }
+        let dir = std::path::PathBuf::from(std::env::var("AGY_DIR").unwrap());
+        std::fs::create_dir_all(&dir).unwrap();
+        for (on, name) in [(false, "mac-toggle-claude"), (true, "mac-toggle-agy")] {
+            let platform = gpui_platform::current_platform(true);
+            let mut cx = gpui::HeadlessAppContext::with_platform(
+                platform.text_system(),
+                Arc::new(()),
+                gpui_platform::current_headless_renderer,
+            );
+            let win = cx
+                .open_window(gpui::size(px(180.), px(48.)), move |_, cx| {
+                    cx.new(|_| Shot(on))
+                })
+                .unwrap();
+            cx.run_until_parked();
+            cx.update_window(win.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear();
+            })
+            .unwrap();
+            let img = cx.capture_screenshot(win.into()).unwrap();
+            img.save(dir.join(format!("{name}.png"))).unwrap();
+        }
+    }
+
     /// `cargo test --release --bin seance thread_draw_cost -- --ignored --nocapture`
     #[cfg(target_os = "macos")]
     #[test]
