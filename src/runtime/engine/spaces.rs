@@ -40,6 +40,13 @@ impl Engine {
             })
             .collect();
         let mut changed = spaces.reconcile(&circles, None);
+        // Only these two take a place; other actions keep every word (a space can be "Ship --last").
+        let (args, mut place) = match action {
+            "move" | "reorder" => take_place(args)?,
+            _ => (args.to_vec(), None),
+        };
+        let args = &args[..];
+        let mut circle_order: Option<(String, String)> = None;
         let space = |spaces: &Spaces, key: &str| {
             spaces
                 .resolve(key)
@@ -53,7 +60,7 @@ impl Engine {
 
         let out = match action {
             "list" | "ls" => {
-                let ordered: Vec<String> = circles.iter().map(|(s, _)| s.clone()).collect();
+                let ordered = self.rail_order(&circles);
                 let rows: Vec<Value> = spaces
                     .list
                     .iter()
@@ -117,12 +124,42 @@ impl Engine {
                     .resolve_workspace(&circle)
                     .ok_or_else(|| format!("no circle '{circle}'"))?;
                 let id = space(&spaces, &target)?;
+                // Checked before anything moves, so a bad --before changes nothing.
+                let before = match place.take() {
+                    None => None,
+                    Some(Place::Last) => Some(String::new()),
+                    Some(Place::Before(other)) => {
+                        let o = self
+                            .resolve_workspace(&other)
+                            .ok_or_else(|| format!("no circle '{other}'"))?;
+                        if o == slug || spaces.space_of(&o) != id {
+                            return Err(format!(
+                                "--before: '{other}' isn't another circle in '{id}'"
+                            ));
+                        }
+                        Some(o)
+                    }
+                };
                 changed |= spaces.move_circle(&slug, &id);
-                json!({"workspace": slug, "space": id})
+                let out = json!({"workspace": slug, "space": id});
+                // The rail's own drag writes this order (GuiRequest::ReorderWorkspace).
+                // "" sorts last, since no circle has that slug.
+                circle_order = before.map(|b| (slug, b));
+                out
+            }
+            "reorder" => {
+                let id = space(&spaces, &arg(0, "SPACE")?)?;
+                let before = match place.take() {
+                    Some(Place::Last) => None,
+                    Some(Place::Before(other)) => Some(space(&spaces, &other)?),
+                    None => return Err("space reorder: expected --before SPACE2 or --last".into()),
+                };
+                changed |= spaces.reorder(&id, before.as_deref());
+                json!({"space": id, "before": before})
             }
             other => {
                 return Err(format!(
-                    "space: unknown action '{other}' (list|new|rename|rm|default|move)"
+                    "space: unknown action '{other}' (list|new|rename|rm|default|move|reorder)"
                 ))
             }
         };
@@ -133,6 +170,49 @@ impl Engine {
             atomic_write_bytes(&path, body.as_bytes()).map_err(|e| format!("rail save: {e}"))?;
             self.broadcast(GuiEvent::RailPrefs { json: body });
         }
+        if let Some((moved, before)) = circle_order {
+            self.reorder_workspace(&moved, &before);
+            self.persist();
+            self.push_state_to_all();
+        }
         Ok(out)
     }
+
+    /// Circles in rail order, as every window shows them: the dragged order
+    /// (`workspace_order`) first, then the rest by slug.
+    fn rail_order(&self, circles: &[(String, String)]) -> Vec<String> {
+        let mut out: Vec<String> = circles.iter().map(|(s, _)| s.clone()).collect();
+        out.sort_by_key(|ws| {
+            let at = self.workspace_order.iter().position(|w| w == ws);
+            (at.unwrap_or(usize::MAX), ws.to_lowercase())
+        });
+        out
+    }
+}
+
+/// Where `--before X` / `--last` puts a circle (`move`) or a space (`reorder`).
+enum Place {
+    Before(String),
+    Last,
+}
+
+/// Takes `--before X` / `--last` out of the args; the rest keep their order.
+fn take_place(args: &[String]) -> Result<(Vec<String>, Option<Place>), String> {
+    let mut rest = Vec::new();
+    let mut place = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let p = match a.as_str() {
+            "--last" => Place::Last,
+            "--before" => Place::Before(it.next().cloned().ok_or("--before: expected a name")?),
+            _ => {
+                rest.push(a.clone());
+                continue;
+            }
+        };
+        if place.replace(p).is_some() {
+            return Err("give one of --before or --last".into());
+        }
+    }
+    Ok((rest, place))
 }
