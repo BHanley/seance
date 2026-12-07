@@ -249,6 +249,11 @@ pub enum GuiRequest {
     ScrollBottom {
         pane: String,
     },
+    /// Scroll back to the last prompt you sent (`prompt::is_prompt_line`),
+    /// searching the scrollback the daemon holds. The phone's ⤒ Last prompt.
+    JumpToPrompt {
+        pane: String,
+    },
     Inject {
         pane: String,
         text: String,
@@ -688,6 +693,12 @@ pub enum GuiEvent {
         pane: String,
         busy: bool,
     },
+    /// A pane's preview line changed (the phone circle list shows it under
+    /// the circle name). Throttled per pane; broadcast to every client.
+    PaneLine {
+        pane: String,
+        line: Option<String>,
+    },
     /// The pane asked for the human the way a terminal program does: `bell`
     /// (BEL), `notify` (OSC 9 / OSC 777, with `title` / `body`), or `command`
     /// (a shell command finished; `body` is the command line). Broadcast
@@ -838,6 +849,10 @@ pub struct PaneInfo {
     /// fresh by [`GuiEvent::PanePorts`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<crate::ports::ListenPort>,
+    /// The pane's last meaningful output line, plain text (see
+    /// `prompt::preview_line`); kept fresh by [`GuiEvent::PaneLine`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_line: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

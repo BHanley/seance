@@ -29,6 +29,8 @@ pub enum Applied {
     Clip { text: String },
     /// Asks or statuses changed → refresh badges/ask UI.
     Badges,
+    /// A pane's last line changed → patch its circle's phone-list preview.
+    Preview { pane: String },
     /// Daemon error message to surface.
     Error { message: String },
     /// This window was remote-closed (✦ popover) — stop reconnecting.
@@ -95,6 +97,9 @@ pub struct ClientState {
     pub last_spawned: Option<String>,
     /// Last pane output per workspace (ms) — sidebar shows time-since-update.
     pub workspace_activity: HashMap<String, f64>,
+    /// The output clock as of the last time each circle was on screen; a
+    /// later output is unseen (the phone list's unread dot).
+    pub output_seen: HashMap<String, f64>,
     /// Per-pane deadline until which grid content changes count as resize
     /// reflow, not output. Armed by any frame that arrives at new dims.
     pub resize_settle: HashMap<String, f64>,
@@ -102,6 +107,9 @@ pub struct ClientState {
     /// slug is its identity; nothing here is keyed by the label, so a rename
     /// disturbs none of it — including the localStorage rail prefs.
     pub workspace_names: HashMap<String, String>,
+    /// slug → its lead pane (`WorkspaceMeta.lead`); the phone header wears
+    /// that pane's creature.
+    pub workspace_leads: HashMap<String, String>,
     /// Host circle modes (`host.json` `circle_modes[]`, e.g. AFK), as the
     /// daemon advertises them. Empty when the host defines none — then the
     /// whole feature is invisible.
@@ -503,6 +511,40 @@ impl ClientState {
         let cur = self.workspace_activity.get(ws).copied().unwrap_or(f64::MIN);
         if t > cur {
             self.workspace_activity.insert(ws.to_string(), t);
+            self.note_output_seen(ws);
+        }
+    }
+
+    /// Output on screen, or the first clock we ever hear for a circle (the
+    /// baseline: what happened before this phone looked isn't "new").
+    fn note_output_seen(&mut self, ws: &str) {
+        let first = !self.output_seen.contains_key(ws);
+        if first || self.selected_workspace.as_deref() == Some(ws) {
+            if let Some(t) = self.workspace_activity.get(ws).copied() {
+                self.output_seen.insert(ws.to_string(), t);
+            }
+        }
+    }
+
+    /// Change the circle on screen; both the one left and the one entered
+    /// count as seen up to now.
+    pub fn set_selected_workspace(&mut self, ws: Option<String>) {
+        let old = std::mem::replace(&mut self.selected_workspace, ws);
+        for w in old.iter().chain(self.selected_workspace.clone().iter()) {
+            if let Some(t) = self.workspace_activity.get(w).copied() {
+                self.output_seen.insert(w.clone(), t);
+            }
+        }
+    }
+
+    /// Output landed in a circle since it was last on screen.
+    pub fn workspace_has_unseen_output(&self, ws: &str) -> bool {
+        if self.selected_workspace.as_deref() == Some(ws) {
+            return false;
+        }
+        match (self.workspace_activity.get(ws), self.output_seen.get(ws)) {
+            (Some(a), Some(s)) => a > s,
+            _ => false,
         }
     }
 
@@ -552,7 +594,8 @@ impl ClientState {
 
     fn note_pane_output(&mut self, slug: &str, now_ms: f64) {
         if let Some(ws) = self.pane(slug).map(|p| p.workspace.clone()) {
-            self.workspace_activity.insert(ws, now_ms);
+            self.workspace_activity.insert(ws.clone(), now_ms);
+            self.note_output_seen(&ws);
         }
     }
 
@@ -616,6 +659,17 @@ impl ClientState {
             .collect()
     }
 
+    /// The phone list's preview for a circle: its lead pane's last line,
+    /// else any pane's.
+    pub fn workspace_preview(&self, ws: &str) -> Option<&str> {
+        let lead = self.workspace_leads.get(ws);
+        self.panes_in(ws)
+            .into_iter()
+            .filter(|p| p.last_line.is_some())
+            .min_by_key(|p| Some(&p.slug) != lead)
+            .and_then(|p| p.last_line.as_deref())
+    }
+
     pub fn pane(&self, slug: &str) -> Option<&PaneInfo> {
         self.panes.iter().find(|p| p.slug == slug)
     }
@@ -657,7 +711,7 @@ impl ClientState {
                     panes.iter().map(|p| p.slug.clone()).collect();
                 self.grids.retain(|slug, _| live.contains(slug));
                 self.panes = panes;
-                self.selected_workspace = selected_workspace;
+                self.set_selected_workspace(selected_workspace);
                 self.focused_pane = focused_pane;
                 self.extra_workspaces = extra_workspaces;
                 self.workspace_order = workspace_order;
@@ -676,6 +730,7 @@ impl ClientState {
                 // Labels arrive for every known circle, so rebuild wholesale:
                 // a circle renamed back to its slug must lose its entry.
                 self.workspace_names.clear();
+                self.workspace_leads.clear();
                 self.circle_mode_defs = circle_modes;
                 self.circle_modes.clear();
                 for m in workspace_meta {
@@ -687,6 +742,9 @@ impl ClientState {
                     self.merge_touch(&m.workspace, m.last_touch_ms);
                     if let Some(n) = m.name.clone() {
                         self.workspace_names.insert(m.workspace.clone(), n);
+                    }
+                    if let Some(l) = m.lead.clone() {
+                        self.workspace_leads.insert(m.workspace.clone(), l);
                     }
                 }
                 // Rail bookkeeping: first State marks everything known as
@@ -792,6 +850,15 @@ impl ClientState {
                 }
                 self.structure_rev += 1;
                 Applied::Structure
+            }
+            GuiEvent::PaneLine { pane, line } => {
+                match self.panes.iter_mut().find(|p| p.slug == pane) {
+                    Some(p) if p.last_line != line => {
+                        p.last_line = line;
+                        Applied::Preview { pane }
+                    }
+                    _ => Applied::Nothing,
+                }
             }
             GuiEvent::PaneBusy { pane, busy } => {
                 let flipped = self
@@ -980,6 +1047,32 @@ mod tests {
         assert!(st.focused_pane_in("empty").is_none());
         st.panes[0].tiled = false;
         assert!(st.focused_pane_in("lab").is_none());
+    }
+
+    #[test]
+    fn a_last_line_patches_the_preview_without_a_rebuild() {
+        let mut st = ClientState::default();
+        st.apply_event(state_event(), 0.0);
+        let mut lead = st.panes[0].clone();
+        lead.slug = "w-2".into();
+        st.panes.push(lead);
+        st.workspace_leads.insert("lab".into(), "w-2".into());
+        let line = |pane: &str, l: &str| GuiEvent::PaneLine {
+            pane: pane.into(),
+            line: Some(l.into()),
+        };
+        assert_eq!(
+            st.apply_event(line("w-1", "building"), 0.0),
+            Applied::Preview { pane: "w-1".into() }
+        );
+        assert_eq!(st.workspace_preview("lab"), Some("building"));
+        st.apply_event(line("w-2", "lead says"), 0.0);
+        assert_eq!(st.workspace_preview("lab"), Some("lead says"));
+        // The same line again changes nothing.
+        assert_eq!(
+            st.apply_event(line("w-2", "lead says"), 0.0),
+            Applied::Nothing
+        );
     }
 
     #[test]
@@ -1271,6 +1364,26 @@ mod tests {
         let mut both = st.visible_workspaces();
         both.sort();
         assert_eq!(both, vec!["lab".to_string(), "raid".to_string()]);
+    }
+
+    #[test]
+    fn output_after_you_leave_a_circle_is_unseen() {
+        let mut st = ClientState::default();
+        st.apply_event(two_circle_state_event(), 0.0);
+        st.set_selected_workspace(Some("lab".into()));
+        // First clock heard is the baseline, not news.
+        st.merge_activity("raid", 1_000);
+        assert!(!st.workspace_has_unseen_output("raid"));
+        st.merge_activity("raid", 2_000);
+        assert!(st.workspace_has_unseen_output("raid"));
+        // Output in the circle on screen is seen as it lands.
+        st.merge_activity("lab", 3_000);
+        st.merge_activity("lab", 4_000);
+        assert!(!st.workspace_has_unseen_output("lab"));
+        // Looking at raid clears it; leaving with nothing new keeps it clear.
+        st.set_selected_workspace(Some("raid".into()));
+        st.set_selected_workspace(Some("lab".into()));
+        assert!(!st.workspace_has_unseen_output("raid"));
     }
 
     /// Touches minutes apart still order. Sub-second ones deliberately do not

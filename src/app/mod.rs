@@ -1294,6 +1294,8 @@ impl SeanceApp {
                 self.rename_next_spawn = false;
                 cx.notify();
             }
+            // Only the phone web client shows preview lines.
+            GuiEvent::PaneLine { .. } => {}
             GuiEvent::PaneBusy { pane, busy } => {
                 // A Claude that stopped: ✓ done, and the "done" banner when
                 // it worked a while, for every Claude pane on either machine
