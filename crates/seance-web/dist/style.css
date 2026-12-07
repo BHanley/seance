@@ -3072,13 +3072,13 @@ body.m-kb-open #m-bar {
     box-shadow: 0 2px 0 var(--mk-bbc);
   }
   #sidebar .brand-mark {
-    width: 22px;
-    height: 22px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border-radius: 0;
     font-size: 0;
-    background: var(--flame);
-    box-shadow: inset -3px -3px 0 var(--mk-on-bbc);
+    background: url("icon-192.png") center / contain no-repeat;
+    image-rendering: pixelated;
   }
   #sidebar .brand-name {
     font-size: 14px;
