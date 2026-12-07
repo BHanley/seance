@@ -3,7 +3,7 @@
 Requests from the paceline realtime-v2 orchestrator (pane claude-38 driving
 ~10 codex/claude workers in circle `codex-10`), 2026-09-27. Goal: driving
 many agents from seance should need no screen-scraping and no workarounds.
-Its dispatcher (`vita/…/2026-09-27-realtime-v2/dispatch_codex.py`) records
+Its dispatcher (`project/…/2026-09-27-realtime-v2/dispatch_codex.py`) records
 every workaround this batch replaces.
 
 **Deploy model.** Two halves:
@@ -63,7 +63,7 @@ design: docs/COMMS.md.
   resolving; unanswered asks are re-asked of the new lead.
 - A bare name that is both a pane and another circle is refused on every
   pane verb; `@name` / `pane:name` say which.
-- No arming: a SessionStart hook (vita `scripts/seance_session_context.sh`)
+- No arming: a SessionStart hook (a host `scripts/seance_session_context.sh`)
   loads `seance ctl skill` into every Claude session in a pane, and
   `~/.codex/AGENTS.md` does the same for Codex. The skill's "Talking to
   another circle" section teaches all of the above.

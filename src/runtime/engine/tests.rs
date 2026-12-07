@@ -1120,7 +1120,7 @@ fn polled_circle_mode_follows_the_host_and_holds_pending_toggles() {
             items.iter().map(|s| s.to_string()).collect()
         };
         let none = set(&[]);
-        // Entered without seance: by pane (vita's rows carry the pane).
+        // Entered without seance: by pane (the host's rows carry the pane).
         assert!(eng.ingest_mode_state("afk", &none, &set(&["claude-38"]), 1_000));
         assert!(eng.comms.modes["claude-47"].contains("afk"));
         // Unchanged poll → nothing to push.

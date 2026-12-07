@@ -1447,13 +1447,6 @@ impl SeanceApp {
                             note.as_deref(),
                         );
                     }
-                    // If this pane is phoned to telegram, post a one-liner.
-                    telegram_status_bridge(
-                        Arc::clone(&self.client),
-                        &slug,
-                        &state,
-                        note.as_deref(),
-                    );
                 }
                 self.note_workspace_status_event(&slug, &state);
                 self.statuses.insert(slug, PaneStatus { state, note });
