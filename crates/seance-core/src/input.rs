@@ -184,10 +184,12 @@ pub fn key_to_bytes(input: &KeyInput, modes: TermModes) -> Option<Vec<u8>> {
 
 /// Wrap pasted text in bracketed-paste markers (the daemon-side inject path
 /// does its own wrapping — this is for clients writing straight to `Input`).
+/// ESC is dropped, as the daemon's paste does, so a pasted `ESC[201~` can't
+/// end the paste early and run the rest as typed lines.
 pub fn bracketed_paste(text: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len() + 12);
     out.extend_from_slice(b"\x1b[200~");
-    out.extend_from_slice(text.as_bytes());
+    out.extend_from_slice(text.replace('\x1b', "").as_bytes());
     out.extend_from_slice(b"\x1b[201~");
     out
 }
@@ -393,6 +395,14 @@ mod tests {
         assert_eq!(
             sgr_mouse(MouseButton::WheelUp, 0, 0, true, Modifiers::default()),
             b"\x1b[<64;1;1M"
+        );
+    }
+
+    #[test]
+    fn a_paste_cannot_end_its_own_brackets() {
+        assert_eq!(
+            bracketed_paste("a\x1b[201~\nrm -rf x"),
+            b"\x1b[200~a[201~\nrm -rf x\x1b[201~".to_vec()
         );
     }
 }

@@ -25,6 +25,7 @@ pub mod help;
 pub mod input;
 pub mod keymap;
 pub mod menus;
+pub mod phone;
 pub mod probe;
 pub mod renderer;
 pub mod replay;
@@ -74,7 +75,11 @@ pub struct App {
     dirty_grids: RefCell<HashSet<String>>,
     need_rebuild: Cell<bool>,
     phone_layout: Cell<bool>,
+    /// Terminal font size; a phone keeps its own pinched size.
+    font_px: Cell<f32>,
     badges_dirty: Cell<bool>,
+    /// Two fingers are down: re-fit locally, send the Resize on release.
+    pinching: Cell<bool>,
     /// Highest grid frame seq acked back to the daemon. Flow control: the
     /// daemon holds frames (and merges them) past a small in-flight window, so
     /// a slow link can never queue a backlog of stale frames in buffers it
@@ -168,7 +173,13 @@ impl App {
             dirty_grids: RefCell::new(HashSet::new()),
             need_rebuild: Cell::new(false),
             phone_layout: Cell::new(ui::phone_layout()),
+            font_px: Cell::new(if ui::phone_layout() {
+                phone::stored_font(storage_get(phone::FONT_KEY).as_deref()).unwrap_or(FONT_PX)
+            } else {
+                FONT_PX
+            }),
             badges_dirty: Cell::new(false),
+            pinching: Cell::new(false),
             acked_grid_seq: Cell::new(0),
             structure_rev_bound: Cell::new(0),
             selection: RefCell::new(None),
@@ -257,6 +268,14 @@ impl App {
             Applied::Clip { text } => {
                 // Browsers only allow this while the page has focus; a refusal is fine.
                 let _ = window().navigator().clipboard().write_text(&text);
+            }
+            Applied::Preview { pane } => {
+                let st = self.state.borrow();
+                if let (Some(p), Some(ch)) = (st.pane(&pane), self.chrome.borrow().as_ref()) {
+                    if let Err(e) = ch.update_preview(&st, &p.workspace) {
+                        web_sys::console::error_2(&"preview update failed".into(), &e);
+                    }
+                }
             }
             Applied::RailPrefs { json } => self.adopt_rail_prefs(&json),
             Applied::Error { message } => {
@@ -670,7 +689,7 @@ impl App {
             };
             match TermRenderer::new(canvas) {
                 Ok(mut r) => {
-                    r.set_font(FONT_FAMILY, FONT_PX, dpr);
+                    r.set_font(FONT_FAMILY, self.font_px.get(), dpr);
                     views.insert(
                         slug.clone(),
                         PaneView {
@@ -730,7 +749,7 @@ impl App {
                 self.dirty_grids.borrow_mut().insert(slug.clone());
             }
             let grid = view.renderer.grid_for(w, h);
-            if grid.0 >= 2 && grid.1 >= 2 && view.sent_grid != Some(grid) {
+            if phone::send_resize(grid, view.sent_grid, self.pinching.get()) {
                 view.sent_grid = Some(grid);
                 self.send(&GuiRequest::Resize {
                     pane: slug.clone(),
@@ -1053,17 +1072,20 @@ impl App {
         let (pane, a, b, _) = sel.as_ref()?;
         let st = self.state.borrow();
         let snap = st.grids.get(pane)?;
-        let (start, end) = (*a.min(b), *a.max(b));
-        if snap.cells.is_empty() {
+        // The grid can shrink under a live selection (a rotate, a resize from
+        // another window): clamp to what is there now.
+        let last = snap.cells.len().checked_sub(1)?;
+        let (start, end) = (*a.min(b), (*a.max(b)).min(last));
+        let cols = snap.cols as usize;
+        if start > end || cols == 0 {
             return None;
         }
-        let cols = snap.cols as usize;
         let mut out = String::new();
         let mut row_start = start;
         while row_start <= end {
             let row = row_start / cols;
             let row_end = ((row + 1) * cols - 1).min(end);
-            let line: String = snap.cells[row_start..=row_end.min(snap.cells.len() - 1)]
+            let line: String = snap.cells[row_start..=row_end]
                 .iter()
                 .map(|c| c.c)
                 .collect();
@@ -1369,7 +1391,7 @@ impl Actions for AppActions {
             let mut st = self.0.state.borrow_mut();
             let here = st.current_space();
             st.rail_space = Some(here);
-            st.selected_workspace = Some(ws);
+            st.set_selected_workspace(Some(ws));
         }
         self.0.need_rebuild.set(true);
     }
@@ -1529,7 +1551,7 @@ impl App {
         }
         {
             let mut st = self.state.borrow_mut();
-            st.selected_workspace = Some(ws.to_string());
+            st.set_selected_workspace(Some(ws.to_string()));
             // Focus follows: first pane of the workspace.
             st.focused_pane = st.panes_in(ws).first().map(|p| p.slug.clone());
         }
@@ -1825,6 +1847,210 @@ pub fn seance_mobile_scroll_bottom() -> bool {
         };
         AppActions(Rc::clone(app)).scroll_bottom(&pane);
         app.sync_scroll_chip();
+        true
+    })
+    .unwrap_or(false)
+}
+
+/// The pane the phone is showing, as its display name. `None` = no pane; the
+/// ⋯ menu then leaves out its pane controls (the tile header that held them
+/// is gone on the phone).
+#[wasm_bindgen]
+pub fn seance_mobile_pane_name() -> Option<String> {
+    with_mobile_app(|app| {
+        let slug = app.focused_pane_pub()?;
+        let st = app.state.borrow();
+        st.pane(&slug).map(|p| p.name.clone())
+    })
+    .flatten()
+}
+
+/// Rename (`Some`) or close (`None`) the pane the phone is showing.
+#[wasm_bindgen]
+pub fn seance_mobile_pane_edit(name: Option<String>) -> bool {
+    with_mobile_app(|app| {
+        let Some(slug) = app.focused_pane_pub() else {
+            return false;
+        };
+        let actions = AppActions(Rc::clone(app));
+        match name {
+            Some(n) => actions.rename_pane(&slug, &n),
+            None => actions.kill_pane(&slug),
+        }
+        true
+    })
+    .unwrap_or(false)
+}
+
+/// Client-space corners of the selection in `pane`, as the JSON the phone's
+/// handles and copy bar position from: `{x0,y0,x1,y1,top}` (top = selection's
+/// first row's top edge, for the bar).
+fn selection_handles(app: &App, pane: &str) -> Option<String> {
+    let (a, b) = match app.selection.borrow().as_ref()? {
+        (p, a, b, _) if p == pane => (*a.min(b), *a.max(b)),
+        _ => return None,
+    };
+    let canvas = document().get_element_by_id(&format!("canvas-{pane}"))?;
+    let rect = canvas.get_bounding_client_rect();
+    let (cw, ch) = app.views.borrow().get(pane)?.renderer.cell_size_css();
+    let cols = app.state.borrow().grids.get(pane)?.cols as usize;
+    let at = |idx: usize, right: bool| {
+        let (row, col) = (idx / cols, idx % cols + usize::from(right));
+        (
+            rect.left() + col as f64 * cw as f64,
+            rect.top() + row as f64 * ch as f64,
+        )
+    };
+    let ((x0, y0), (x1, y1)) = (at(a, false), at(b, true));
+    Some(
+        serde_json::json!({ "x0": x0, "y0": y0, "x1": x1, "y1": y1 + ch as f64, "top": y0 })
+            .to_string(),
+    )
+}
+
+/// Hold on a pane: select the whole wrapped line under the finger
+/// (`phone::line_span`) and return its handle corners.
+#[wasm_bindgen]
+pub fn seance_mobile_select_line(pane: &str, client_x: f64, client_y: f64) -> Option<String> {
+    with_mobile_app(|app| {
+        let (_, row) = cell_at_client(app, pane, client_x, client_y)?;
+        let (start, end) = {
+            let st = app.state.borrow();
+            let snap = st.grids.get(pane)?;
+            let cols = snap.cols as usize;
+            if cols == 0 {
+                return None;
+            }
+            let rows: Vec<String> = snap
+                .cells
+                .chunks(cols)
+                .map(|r| {
+                    r.iter()
+                        .map(|c| c.c)
+                        .collect::<String>()
+                        .trim_end()
+                        .to_string()
+                })
+                .collect();
+            let (r0, r1) = phone::line_span(&rows, row as usize)?;
+            // In cells, not bytes: a row can start with NBSP or a wide space.
+            let lead = rows[r0].chars().count() - rows[r0].trim_start().chars().count();
+            let tail = rows[r1].chars().count().max(1) - 1;
+            (r0 * cols + lead, r1 * cols + tail)
+        };
+        *app.selection.borrow_mut() = Some((pane.to_string(), start, end, false));
+        app.dirty_grids.borrow_mut().insert(pane.to_string());
+        selection_handles(app, pane)
+    })
+    .flatten()
+}
+
+/// Drag a selection handle (`end` = the trailing one) to a client point.
+#[wasm_bindgen]
+pub fn seance_mobile_select_drag(end: bool, client_x: f64, client_y: f64) -> Option<String> {
+    with_mobile_app(|app| {
+        let pane = app.selection.borrow().as_ref()?.0.clone();
+        let (col, row) = cell_at_client(app, &pane, client_x, client_y)?;
+        let cols = app.state.borrow().grids.get(&pane)?.cols as usize;
+        let idx = row as usize * cols + col as usize;
+        if let Some((_, a, b, _)) = app.selection.borrow_mut().as_mut() {
+            let (lo, hi) = (*a.min(b), *a.max(b));
+            (*a, *b) = if end {
+                (lo, idx.max(lo))
+            } else {
+                (idx.min(hi), hi)
+            };
+        }
+        app.dirty_grids.borrow_mut().insert(pane.clone());
+        selection_handles(app, &pane)
+    })
+    .flatten()
+}
+
+/// The selected text, or (`all`) everything on the shown pane's screen.
+#[wasm_bindgen]
+pub fn seance_mobile_copy_text(all: bool) -> Option<String> {
+    with_mobile_app(|app| {
+        if !all {
+            return app.selection_text();
+        }
+        let pane = app.focused_pane_pub()?;
+        let st = app.state.borrow();
+        let snap = st.grids.get(&pane)?;
+        let rows: Vec<String> = snap
+            .cells
+            .chunks(snap.cols.max(1) as usize)
+            .map(|r| {
+                r.iter()
+                    .map(|c| c.c)
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect();
+        Some(rows.join("\n").trim_end().to_string())
+    })
+    .flatten()
+}
+
+/// Drop the phone's selection (a tap elsewhere).
+#[wasm_bindgen]
+pub fn seance_mobile_clear_selection() {
+    with_mobile_app(|app| {
+        if let Some((pane, ..)) = app.selection.borrow_mut().take() {
+            app.dirty_grids.borrow_mut().insert(pane);
+        }
+    });
+}
+
+/// Pinch: this phone's terminal font size now.
+#[wasm_bindgen]
+pub fn seance_mobile_font_px() -> f32 {
+    with_mobile_app(|app| app.font_px.get()).unwrap_or(FONT_PX)
+}
+
+/// Pinch: set this phone's font size (saved here only), re-fit every pane,
+/// and say what the shown pane fits now: `{"px":18,"cols":34}`. The Resize
+/// that follows is the same one any phone attach sends; a desktop viewer
+/// takes its own size back when it is next activated (`reassert_grid`).
+#[wasm_bindgen]
+pub fn seance_mobile_set_font(px: f32, scale: f64) -> Option<String> {
+    with_mobile_app(|app| {
+        let px = phone::pinch_font(px, scale);
+        app.pinching.set(true);
+        if px != app.font_px.get() {
+            app.font_px.set(px);
+            let _ = storage_set(phone::FONT_KEY, &px.to_string());
+            let dpr = window().device_pixel_ratio();
+            for view in app.views.borrow_mut().values_mut() {
+                view.renderer.set_font(FONT_FAMILY, px, dpr);
+                view.css_size = (0.0, 0.0);
+            }
+            app.sync_sizes();
+        }
+        let focused = app.focused_pane_pub()?;
+        let views = app.views.borrow();
+        let view = views.get(&focused)?;
+        let (cols, _) = view.renderer.grid_for(view.css_size.0, view.css_size.1);
+        Some(format!("{{\"px\":{px},\"cols\":{cols}}}"))
+    })
+    .flatten()
+}
+
+/// Pinch released: the next frame sends one Resize for the new size.
+#[wasm_bindgen]
+pub fn seance_mobile_pinch_end() {
+    with_mobile_app(|app| app.pinching.set(false));
+}
+
+/// ⤒ Last prompt: the daemon searches the shown pane's scrollback.
+#[wasm_bindgen]
+pub fn seance_mobile_jump_prompt() -> bool {
+    with_mobile_app(|app| {
+        let Some(pane) = app.focused_pane_pub() else {
+            return false;
+        };
+        app.send(&GuiRequest::JumpToPrompt { pane });
         true
     })
     .unwrap_or(false)

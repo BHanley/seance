@@ -1715,10 +1715,8 @@ input:focus {
   display: none;
 }
 .m-acc-rows {
-  /* basis 0, not auto: with `auto` the flex base size is the widest row's
-     max-content and the bar overflows the screen, carrying
-     `done` off the right edge where it can't be tapped. */
-  flex: 1 1 0;
+  /* Its own line under the typing line and mic. */
+  flex: 1 1 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1728,19 +1726,11 @@ input:focus {
   display: flex;
   gap: 6px;
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+  align-items: center;
 }
-.m-acc-row::-webkit-scrollbar {
-  display: none;
-}
-.m-acc-right {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: stretch;
+/* Second row: ⇧⏎ and ☰ on the left, the arrow pad on the right. */
+.m-acc-row:last-child {
+  justify-content: flex-start;
 }
 .m-acc-key {
   flex: 0 0 auto;
@@ -1757,11 +1747,57 @@ input:focus {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
-/* done, in .m-acc-right: as tall as the key row beside it. */
-.m-acc-key.wide {
-  flex: 1 1 0;
-  height: auto;
-  min-width: 58px;
+.m-acc-key.stop {
+  color: var(--danger);
+}
+/* Round arrow pad: edges are the arrows, the nub follows a drag. */
+.m-pad {
+  position: relative;
+  flex: 0 0 auto;
+  width: 92px;
+  height: 92px;
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.m-pad > span {
+  position: absolute;
+  line-height: 1;
+}
+.m-pad-up {
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.m-pad-down {
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.m-pad-left {
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.m-pad-right {
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.m-pad > .m-pad-nub {
+  left: 30px;
+  top: 30px;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border-lit);
+  border-radius: 50%;
+  background: var(--bg-elevated);
 }
 .m-acc-key:active {
   background: var(--bg-elevated);
@@ -1987,11 +2023,13 @@ body.m-kb-open #m-bar {
 #m-menu-conn.bad {
   color: var(--danger);
 }
-#m-menu-name {
+#m-menu-name,
+#m-menu-pane {
   display: flex;
   gap: 8px;
 }
-#m-menu-name-input {
+#m-menu-name-input,
+#m-menu-pane input {
   flex: 1 1 auto;
   min-width: 0;
   height: 48px;
@@ -2003,7 +2041,8 @@ body.m-kb-open #m-bar {
   font: inherit;
   font-size: 16px; /* < 16px makes iOS zoom the viewport on focus */
 }
-#m-menu-rename {
+#m-menu-rename,
+#m-menu-pane button {
   flex: 0 0 auto;
   min-width: 96px;
 }
@@ -2123,4 +2162,701 @@ body.m-kb-open #m-bar {
 }
 #m-menu-spaces:empty {
   display: none;
+}
+
+/* ── phone header + pane pill (2A) ──────────────────────────────────────── */
+/* One slim header (☰ · creature · circle · pane · machine … ⋯) and a floating
+   pill of the circle's panes replace the pane title strip and the floating
+   ☰ ⌨ ● buttons. ui.rs builds both; the `m-only` parts never show on desktop. */
+.m-only {
+  display: none;
+}
+@media (max-width: 820px), (pointer: coarse) and (hover: none) {
+  #topbar .m-only {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+  }
+  #topbar {
+    padding-left: 2px;
+  }
+  .tb-title {
+    flex: 0 1 auto;
+    font-weight: 600;
+  }
+  .tb-title::after {
+    content: none;
+  }
+  .tb-nav,
+  .tb-more {
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 18px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tb-pane {
+    min-width: 0;
+    color: var(--text-dim);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .tb-mach {
+    padding: 1px 5px;
+    border: 1px solid var(--border-lit);
+    border-radius: 4px;
+    color: var(--text-dim);
+    font-size: 11px;
+  }
+  .tile-header {
+    display: none;
+  }
+  /* The floating cluster keeps only its scrolled-back ↓; ☰ shows again as
+     the drawer's ✕ while the drawer is open. */
+  #m-nav,
+  #m-kb-btn {
+    display: none;
+  }
+  body.m-nav-open #m-nav {
+    display: flex;
+  }
+  #m-bar {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    left: auto;
+    right: calc(12px + env(safe-area-inset-right));
+  }
+
+  #pane-tabs[data-pill]:not([hidden]) {
+    position: fixed;
+    z-index: 70;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    max-width: calc(100vw - 24px);
+    align-items: center;
+    gap: 4px;
+    padding: 5px 6px;
+    border: 1px solid var(--border-lit);
+    border-radius: 999px;
+    background: var(--bg-elevated);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  }
+  body.m-kb-open #pane-tabs[data-pill],
+  body.m-nav-open #pane-tabs[data-pill] {
+    display: none;
+  }
+  /* Room under the terminal for the pill, so it never covers the prompt. */
+  body:has(#pane-tabs[data-pill]:not([hidden])):not(.m-kb-open) #tiles {
+    padding-bottom: calc(66px + env(safe-area-inset-bottom));
+  }
+  #pane-tabs[data-pill] button {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 20px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #pane-tabs[data-pill] .pill-pane.on {
+    box-shadow: inset 0 0 0 1.5px var(--flame);
+    background: color-mix(in srgb, var(--flame) 14%, transparent);
+  }
+  .pill-sep {
+    width: 1px;
+    height: 22px;
+    margin: 0 2px;
+    background: var(--border);
+  }
+
+  /* The mic rides at the end of the typing line. */
+  #m-catch {
+    flex: 1 1 calc(100% - 50px);
+  }
+  #m-acc #m-mic {
+    order: -1;
+    width: 38px;
+    height: 38px;
+    box-shadow: none;
+    font-size: 15px;
+  }
+  #m-acc #m-rec-timer {
+    position: absolute;
+    right: 8px;
+    top: -40px;
+    height: 32px;
+  }
+}
+
+/* ── hold to copy (4) ───────────────────────────────────────────────────── */
+#m-copy {
+  position: fixed;
+  z-index: 85;
+  left: 14px;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--border-lit);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+#m-copy[hidden],
+.m-handle[hidden] {
+  display: none;
+}
+#m-copy button {
+  padding: 9px 13px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: 500 14px -apple-system, system-ui, sans-serif;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+#m-copy button:last-child {
+  border-right: 0;
+  color: var(--flame);
+}
+.m-handle {
+  position: fixed;
+  z-index: 86;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--flame);
+  touch-action: none;
+}
+/* A bigger invisible grab area than the dot. */
+.m-handle::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+}
+
+/* ── phone circle list (5A + 5B) ───────────────────────────────────────── */
+/* Status dot + word on the right, violet unread dot after the name, and the
+   lead pane's last line dimmed under it (one line, ellipsized). */
+@media (max-width: 820px), (pointer: coarse) and (hover: none) {
+  .ws-row .m-only {
+    display: inline-flex;
+    align-items: center;
+  }
+  .ws-row .ws-att {
+    display: none;
+  }
+  .ws-label {
+    flex: 1 1 auto;
+  }
+  .ws-name {
+    flex: 0 1 auto;
+  }
+  .ws-unread {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    margin-left: 10px;
+    border-radius: 50%;
+    background: var(--violet);
+  }
+  .ws-stat {
+    flex: 0 0 auto;
+    gap: 5px;
+    font-size: var(--fs-xs);
+    color: var(--text-dim);
+  }
+  .ws-stat i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-faint);
+  }
+  .ws-stat.working i {
+    background: var(--flame);
+    animation: glyph-pulse 1.2s ease-in-out infinite;
+  }
+  .ws-stat.needs i {
+    background: var(--violet);
+  }
+  .ws-stat.done i {
+    background: var(--success);
+  }
+  .ws-row .ws-preview {
+    display: block;
+    margin-top: -4px;
+    padding: 0 8px 6px 29px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+  }
+}
+
+/* ── pinch font badge (6) ──────────────────────────────────────────────── */
+/* Two fingers on a terminal set the font size, so the page never zooms
+   from there (one-finger scroll is already handled in JS). */
+@media (max-width: 820px), (pointer: coarse) and (hover: none) {
+  #tiles {
+    touch-action: none;
+  }
+}
+#m-font {
+  position: fixed;
+  z-index: 87;
+  top: calc(96px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 16px 9px;
+  border: 1px solid var(--border-lit);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+  text-align: center;
+  pointer-events: none;
+}
+#m-font[hidden] {
+  display: none;
+}
+.m-font-big {
+  font: 400 17px -apple-system, system-ui, sans-serif;
+  color: var(--text);
+}
+.m-font-big small {
+  font-size: 12px;
+}
+.m-font-big b {
+  font-weight: 500;
+  font-size: 15px;
+}
+.m-font-sub {
+  margin-top: 2px;
+  font: 11px -apple-system, system-ui, sans-serif;
+  color: var(--text-dim);
+}
+
+/* ── phone looks (⋯ → look) ───────────────────────────────────────────── */
+/* Four skins over today's Plain, picked per phone (body[data-look], saved in
+   localStorage). Ported from the phone-retro mock kit onto the real DOM: the
+   terminal is a WebGL canvas, so its colours are a CSS filter tint, and the
+   scanlines and vignette sit on .tile-body::after at the kit's strength. */
+#m-menu-looks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#m-menu-looks .m-sheet-btn {
+  min-width: 0;
+  flex: 1 1 40%;
+}
+#m-menu-looks .m-sheet-btn.on {
+  border-color: var(--flame);
+  color: var(--flame);
+}
+@media (max-width: 820px), (pointer: coarse) and (hover: none) {
+  /* Each look is a set of variables on body[data-look]; the shared rules below
+     read them. A variable a look leaves out falls back to Plain's value. */
+  body[data-look] {
+    background: var(--ground);
+    --scan: repeating-linear-gradient(0deg, rgba(0, 0, 0, var(--scan-a, 0.09)) 0 1px, transparent 1px 3px);
+  }
+  body[data-look] .tile {
+    border-color: transparent;
+    background: var(--ground);
+  }
+  body[data-look] .tile-body {
+    position: relative;
+    margin: var(--well-m, 0);
+    border-radius: var(--well-r, 0);
+    background: var(--well, var(--bg));
+    box-shadow: var(--well-shadow, none);
+  }
+  body[data-look] .tile-body canvas {
+    filter: var(--tint, none);
+  }
+  /* The one scanline / vignette / rivet layer over the terminal. */
+  body[data-look] .tile-body::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 6;
+    border-radius: var(--crt-r, 0);
+    background: var(--crt, none);
+  }
+  body[data-look] #topbar {
+    background: var(--bar);
+    border-bottom: var(--bar-line, 1px solid var(--border));
+    box-shadow: var(--bar-shadow, none);
+  }
+  body[data-look] #m-acc {
+    background: var(--acc);
+    border-top: var(--acc-line, 1px solid var(--border));
+    box-shadow: var(--acc-shadow, none);
+  }
+  body[data-look] .tb-title {
+    text-shadow: var(--glow, none);
+  }
+  body[data-look]:not([data-look="hearth"]) #topbar .dot {
+    background: var(--dot);
+    box-shadow: var(--dot-glow);
+  }
+  body[data-look] #m-catch {
+    background: var(--catch-bg, var(--well, var(--bg)));
+    color: var(--catch-fg, var(--text));
+    border: var(--catch-line, 1px solid var(--border));
+    border-radius: var(--catch-r, 7px);
+    box-shadow: var(--catch-shadow, none);
+    text-shadow: var(--catch-glow, none);
+  }
+  body[data-look]:not([data-look="hearth"]) #m-catch::placeholder {
+    color: var(--ph);
+  }
+  body[data-look] .m-acc-key {
+    background: var(--key-bg);
+    color: var(--key-fg, var(--text));
+    border: var(--key-bw, 1px) solid var(--key-line);
+    border-bottom: var(--key-bb) solid var(--key-bbc, var(--key-line));
+    border-radius: var(--key-r, 7px);
+    box-shadow: var(--key-shadow);
+  }
+  body[data-look] .m-acc-key.on {
+    color: var(--on-fg, var(--flame));
+    background: var(--on-bg, var(--key-bg));
+    border-color: var(--on-line, var(--flame));
+    border-bottom-color: var(--on-bbc, var(--on-line, var(--flame)));
+  }
+  body[data-look] .m-acc-key.stop {
+    color: var(--key-stop);
+    background: var(--stop-bg, var(--key-bg));
+  }
+  body[data-look] .m-pad {
+    background: var(--pad-bg);
+    color: var(--pad-fg, var(--text));
+    border: var(--pad-b, 1px solid var(--border-lit));
+    box-shadow: var(--pad-shadow, none);
+  }
+  body[data-look] .m-pad-nub {
+    background: var(--nub-bg);
+    border: var(--nub-b, 2px solid var(--border-lit));
+    box-shadow: var(--nub-shadow, none);
+  }
+  body[data-look] #pane-tabs[data-pill] .pill-pane.on {
+    box-shadow: var(--on-ring, inset 0 0 0 1.5px var(--flame));
+    background: var(--pill-on, color-mix(in srgb, var(--flame) 14%, transparent));
+  }
+  body[data-look] #pane-tabs[data-pill] .pill-add,
+  body[data-look] #pane-tabs[data-pill] .pill-kb {
+    color: var(--pill-ic, var(--text-dim));
+  }
+
+  /* ── Amber CRT ── */
+  body[data-look="amber"] {
+    --bg: #0e0904;
+    --bg-elevated: #17110a;
+    --surface: #1f160b;
+    --border: #3a2a12;
+    --border-lit: #5a4018;
+    --text: #ffd9a0;
+    --text-dim: #b98a45;
+    --text-faint: #8a6a38;
+    --flame: #ffb02e;
+    --success: #ffb02e;
+    --danger: #ff7a4a;
+    --ground: #0a0703;
+    --bar: linear-gradient(#1d150a, #120c05);
+    --bar-line: 1px solid #4a3414;
+    --bar-shadow: 0 1px 0 #000, inset 0 1px 0 rgba(255, 200, 120, 0.1);
+    --acc: linear-gradient(#17110a, #0f0a05);
+    --acc-line: 1px solid #4a3414;
+    --glow: 0 0 6px rgba(255, 176, 46, 0.55);
+    --dot: #ffb02e;
+    --dot-glow: 0 0 8px 2px rgba(255, 176, 46, 0.7);
+    --well-m: 8px 8px 0;
+    --well-r: 20px;
+    --well: #120b04;
+    --well-shadow: inset 0 0 0 1px #000, 0 0 0 2px #2a1d0c, 0 0 0 3px #0a0703;
+    --tint: sepia(1) saturate(1.7) hue-rotate(-10deg) brightness(1.1) contrast(1.08);
+    --crt: var(--scan), radial-gradient(ellipse 120% 110% at 50% 50%, transparent 62%, rgba(0, 0, 0, 0.42) 100%);
+    --catch-fg: #ffe6b4;
+    --catch-line: 1px solid #6a4a1a;
+    --catch-glow: 0 0 5px rgba(255, 170, 40, 0.4);
+    --ph: #a9793a;
+    --key-bg: #241a0d;
+    --key-line: #4a3414;
+    --key-bb: 3px;
+    --key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    --key-stop: #ff8a5a;
+    --pad-bg: #1b130a;
+    --nub-bg: #2d210f;
+    --nub-b: 1px solid #6a4a1a;
+    --pill-ic: #c9944a;
+  }
+
+  /* ── Green phosphor ── */
+  body[data-look="green"] {
+    --bg: #030a05;
+    --bg-elevated: #07130b;
+    --surface: #0b1c10;
+    --border: #12301c;
+    --border-lit: #1f5a33;
+    --text: #bff7cc;
+    --text-dim: #5fb97c;
+    --text-faint: #3f8057;
+    --flame: #4dff88;
+    --success: #4dff88;
+    --danger: #ff7a6a;
+    --ground: #020603;
+    --bar: #040d07;
+    --acc: #040d07;
+    --glow: 0 0 6px rgba(77, 255, 136, 0.5);
+    --dot: #4dff88;
+    --dot-glow: 0 0 8px 2px rgba(77, 255, 136, 0.65);
+    --well-m: 6px 6px 0;
+    --well-r: 26px;
+    --well: #020a05;
+    --well-shadow: 0 0 0 1px rgba(190, 255, 210, 0.3), 0 0 0 4px #050e08, 0 0 0 5px rgba(190, 255, 210, 0.1),
+      inset 0 0 0 1px rgba(0, 0, 0, 0.8);
+    --tint: sepia(1) saturate(2.4) hue-rotate(78deg) brightness(1.08) contrast(1.08);
+    --scan-a: 0.08;
+    --crt-r: 26px;
+    --crt: var(--scan), linear-gradient(155deg, rgba(220, 255, 235, 0.07) 0, transparent 22%),
+      radial-gradient(ellipse 130% 115% at 50% 50%, transparent 66%, rgba(0, 0, 0, 0.4) 100%);
+    --catch-fg: #c6ffd4;
+    --catch-line: 1px solid #1f5a33;
+    --catch-r: 14px;
+    --ph: #4f9a68;
+    --key-bg: #0a1a0f;
+    --key-line: #1f5a33;
+    --key-bb: 3px;
+    --key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    --key-stop: #ff8f7f;
+    --pad-bg: #07130b;
+    --nub-bg: #0d2615;
+    --nub-b: 1px solid #2c7a47;
+    --pill-on: rgba(77, 255, 136, 0.12);
+  }
+
+  /* ── Beige terminal ── */
+  body[data-look="beige"] {
+    --bg: #000;
+    --bg-elevated: #0b0b0b;
+    --surface: #141414;
+    --border: #2a2a2a;
+    --border-lit: #4a4a4a;
+    --text: #efe8d4;
+    --text-dim: #b39a5a;
+    --text-faint: #7a6a40;
+    --flame: #ffb000;
+    --success: #ffb000;
+    --danger: #ff7a5a;
+    --ground: #000;
+    --bar: #050505;
+    --acc: linear-gradient(#e3d8ba, #c9bd9a);
+    --acc-line: 3px solid #8f8566;
+    --acc-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    --dot: #7dff6a;
+    --dot-glow: 0 0 0 2px #1a1a1a, 0 0 0 3px #8f8566, 0 0 9px 2px rgba(125, 255, 106, 0.85);
+    --tint: sepia(0.2) contrast(1.15);
+    --catch-line: 2px solid #7d745a;
+    --catch-r: 4px;
+    --catch-shadow: inset 0 2px 6px #000;
+    --ph: #8a8266;
+    --key-bg: linear-gradient(#efe6cb, #d3c8a6);
+    --key-fg: #4b4430;
+    --key-line: #8f8566;
+    --key-bb: 4px;
+    --key-r: 5px;
+    --key-shadow: inset 0 1px 0 #fff;
+    --on-bg: linear-gradient(#f7d27a, #e0ad3a);
+    --on-fg: #4b3200;
+    --on-line: #8f8566;
+    --key-stop: #4a1a0f;
+    --stop-bg: linear-gradient(#d9a28f, #bd7a63);
+    --pad-bg: linear-gradient(#efe6cb, #d3c8a6);
+    --pad-fg: #4b4430;
+    --pad-b: 2px solid #8f8566;
+    --pad-shadow: 0 4px 0 #8f8566;
+    --nub-bg: #b9ad8d;
+    --nub-b: 2px solid #8f8566;
+    --nub-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5);
+    --on-ring: inset 0 0 0 2px #4b4430;
+    --pill-on: #c9bd9a;
+    --pill-ic: #6f664b;
+  }
+  /* The beige bezel strip with its vents and badge. */
+  body[data-look="beige"]::before {
+    content: "SEANCE";
+    position: fixed;
+    z-index: 60;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 34px;
+    box-sizing: border-box;
+    padding: 0 12px 0 0;
+    border-bottom: 3px solid #8f8566;
+    background: repeating-linear-gradient(90deg, #8f8566 0 3px, transparent 3px 6px) 12px 9px / 45px 16px
+        no-repeat,
+      linear-gradient(#e3d8ba, #cdc19f);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    color: #7a704f;
+    font: 800 9px/31px var(--mono);
+    letter-spacing: 0.16em;
+    text-align: right;
+  }
+  body[data-look="beige"] #app {
+    box-sizing: border-box;
+    padding-top: 34px;
+  }
+  body[data-look="beige"] #topbar .dot {
+    width: 10px;
+    height: 10px;
+  }
+  body[data-look="beige"] .m-acc-key {
+    font-weight: 800;
+  }
+  body[data-look="beige"] #pane-tabs[data-pill] {
+    background: #e3d8ba;
+    border: 2px solid #8f8566;
+    box-shadow: 0 3px 0 #6f664b;
+  }
+  body[data-look="beige"] #pane-tabs[data-pill] .pill-sep {
+    background: #a79c7c;
+  }
+
+  /* ── Hearth (iron plates, rivets, a ground strip for the critters) ── */
+  body[data-look="hearth"] {
+    --bg-elevated: #232932;
+    --surface: #2a313c;
+    --border: #3b4250;
+    --border-lit: #5b667a;
+    --ground: #14181e;
+    --bar: repeating-linear-gradient(90deg, transparent 0 31px, rgba(0, 0, 0, 0.27) 31px 32px),
+      repeating-linear-gradient(0deg, transparent 0 21px, rgba(0, 0, 0, 0.27) 21px 22px), #262d37;
+    --acc: var(--bar);
+    --bar-line: 3px solid #3b4250;
+    --bar-shadow: 0 2px 0 #0b0d11, inset 0 1px 0 rgba(91, 102, 122, 0.4);
+    --acc-line: 3px solid #3b4250;
+    --acc-shadow: inset 0 1px 0 rgba(91, 102, 122, 0.4);
+    --well-m: 0 6px;
+    --well-shadow: inset 0 0 0 1px #0b0d11;
+    --rivet: radial-gradient(circle, #8a95a8 0 1.5px, #3b4250 2px, transparent 2.5px);
+    --crt: var(--rivet) left 2px top 2px / 8px 8px no-repeat, var(--rivet) right 2px top 2px / 8px 8px no-repeat,
+      var(--rivet) left 2px bottom 2px / 8px 8px no-repeat, var(--rivet) right 2px bottom 2px / 8px 8px no-repeat;
+    --catch-bg: #14181e;
+    --catch-line: 2px solid #5b667a;
+    --catch-r: 0;
+    --catch-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.67);
+    --key-bg: #313947;
+    --key-line: #5b667a;
+    --key-bw: 2px;
+    --key-bb: 5px;
+    --key-bbc: #0b0d11;
+    --key-r: 0;
+    --key-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.1);
+    --on-fg: #ff8a3d;
+    --on-line: #ff8a3d;
+    --on-bbc: #7a3a14;
+    --key-stop: #ff6b6b;
+    --pad-bg: #313947;
+    --pad-b: 3px solid #5b667a;
+    --pad-shadow: 0 4px 0 #0b0d11;
+    --nub-bg: #14181e;
+    --pill-ic: #8a95a8;
+  }
+  body[data-look="hearth"] .tb-title {
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    font-size: 13px;
+  }
+  body[data-look="hearth"] #topbar .dot {
+    border-radius: 1px;
+    box-shadow: 0 0 0 2px #14181e, 0 0 0 3px #5b667a;
+  }
+  body[data-look="hearth"] .tb-mach {
+    border-radius: 0;
+    border-width: 2px;
+  }
+  body[data-look="hearth"] .tile {
+    border-radius: 0;
+  }
+  body[data-look="hearth"] .tile-body {
+    border-left: 3px solid #3b4250;
+    border-right: 3px solid #3b4250;
+  }
+  /* The pill becomes a ground strip; the pane's critters stand on it. */
+  body[data-look="hearth"] #pane-tabs[data-pill]:not([hidden]) {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    max-width: none;
+    height: calc(46px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    padding: 0 14px env(safe-area-inset-bottom);
+    align-items: flex-end;
+    gap: 14px;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: linear-gradient(#5b667a 0 2px, transparent 2px),
+      repeating-linear-gradient(90deg, #3b4250 0 6px, #2f3643 6px 12px) 0 2px / 100% 6px no-repeat,
+      repeating-linear-gradient(90deg, transparent 0 15px, rgba(0, 0, 0, 0.4) 15px 16px), #1d222b;
+  }
+  body[data-look="hearth"] #pane-tabs[data-pill] button {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    margin-bottom: 6px;
+    border-radius: 0;
+  }
+  body[data-look="hearth"] #pane-tabs[data-pill] .pill-pane:not(.on) {
+    opacity: 0.75;
+  }
+  body[data-look="hearth"] #pane-tabs[data-pill] .pill-pane.on {
+    box-shadow: none;
+    background: none;
+    transform: translateY(-4px);
+  }
+  body[data-look="hearth"] #pane-tabs[data-pill] .pill-pane.on::after {
+    content: "";
+    position: absolute;
+    bottom: -5px;
+    left: 4px;
+    width: 26px;
+    height: 3px;
+    background: #0b0d11;
+  }
+  body[data-look="hearth"] #pane-tabs[data-pill] .pill-pane.on::before {
+    content: "...";
+    position: absolute;
+    top: -19px;
+    left: 2px;
+    padding: 0 5px;
+    font: 800 12px/14px var(--mono);
+    letter-spacing: 0.1em;
+    color: #14181e;
+    background: #ff8a3d;
+    box-shadow: 0 0 0 2px #14181e, 0 2px 0 2px #14181e;
+  }
+  body[data-look="hearth"] #pane-tabs[data-pill] .pill-add {
+    margin-left: auto;
+  }
+  body[data-look="hearth"] #pane-tabs[data-pill] .pill-sep {
+    display: none;
+  }
 }

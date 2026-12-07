@@ -289,6 +289,8 @@ pub struct Chrome {
     /// slug → label, captured each rebuild so imperative paths (inline rename)
     /// can seed with what the human sees without a `ClientState` in hand.
     ws_labels: HashMap<String, String>,
+    /// Circle rows by slug, so a preview line is patched in place.
+    ws_rows: HashMap<String, Element>,
 
     /// Rebuild-scoped listeners (topbar, sidebar, tiles).
     structural: Vec<ClickClosure>,
@@ -400,6 +402,7 @@ impl Chrome {
             tile_refs: HashMap::new(),
             ws_refs: HashMap::new(),
             ws_labels: HashMap::new(),
+            ws_rows: HashMap::new(),
             structural: Vec::new(),
             ask_clicks: Vec::new(),
             ask_keys: Vec::new(),
@@ -484,8 +487,28 @@ impl Chrome {
         let title_txt = selected
             .map(|ws| state.workspace_label(ws))
             .unwrap_or_else(|| "no workspace".to_string());
+        // Phone header: ☰ · creature · circle · pane · machine … ⋯. The `m-only`
+        // parts are display:none on desktop; index.html handles their taps.
+        let nav = text_el(&doc, "button", "tb-nav m-only", "☰")?;
+        nav.set_attribute("aria-label", "circles")?;
+        self.topbar.append_child(&nav)?;
+        if let Some(ws) = selected {
+            let creature = mk(&doc, "span", "tb-creature m-only")?;
+            creature.set_inner_html(&crate::phone::sprite_svg(ws, 22));
+            self.topbar.append_child(&creature)?;
+        }
         let title = text_el(&doc, "div", "tb-title", &title_txt)?;
         self.topbar.append_child(&title)?;
+        if let Some(p) = selected.and_then(|ws| state.focused_pane_in(ws)) {
+            let (base, host) = crate::phone::pane_host(&p.name);
+            self.topbar.append_child(
+                text_el(&doc, "span", "tb-pane m-only", &format!("· {base}"))?.unchecked_ref(),
+            )?;
+            if let Some(h) = host {
+                self.topbar
+                    .append_child(text_el(&doc, "span", "tb-mach m-only", h)?.unchecked_ref())?;
+            }
+        }
         self.topbar
             .append_child(mk(&doc, "div", "tb-spacer")?.unchecked_ref())?;
 
@@ -507,6 +530,10 @@ impl Chrome {
                 actions.toggle_probe()
             })?;
         }
+
+        let more = text_el(&doc, "button", "tb-more m-only", "⋯")?;
+        more.set_attribute("aria-label", "circle and pane menu")?;
+        self.topbar.append_child(&more)?;
 
         // Re-apply the last known connection status to the fresh nodes.
         let (label, ok) = self.conn.clone();
@@ -734,14 +761,35 @@ impl Chrome {
         main.append_child(&glyph)?;
         let label_box = mk(&doc, "div", "ws-label")?;
         label_box.append_child(&name)?;
+        // Phone list (5A + 5B): unread dot after the name, status dot + word
+        // on the right, the lead pane's last line under the name.
+        if !asleep && state.workspace_has_unseen_output(ws) {
+            label_box.append_child(mk(&doc, "span", "ws-unread m-only")?.unchecked_ref())?;
+        }
         main.append_child(&label_box)?;
         for m in &modes_on {
             main.append_child(text_el(&doc, "span", "ws-mode", &m.label)?.unchecked_ref())?;
         }
         main.append_child(&att_el)?;
+        let panes = state.panes_in(ws);
+        let pane_state = |want: &str| {
+            panes
+                .iter()
+                .any(|p| state.statuses.get(&p.slug).map(|s| s.state.as_str()) == Some(want))
+        };
+        let (pane_needs, pane_done) = (pane_state("needs-human"), pane_state("done"));
+        if let Some((cls, word)) = crate::phone::row_status(att, asleep, pane_needs, pane_done) {
+            let st = text_el(&doc, "span", &format!("ws-stat m-only {cls}"), word)?;
+            st.prepend_with_node_1(mk(&doc, "i", "")?.unchecked_ref())?;
+            main.append_child(&st)?;
+        }
         main.append_child(&banish)?;
         main.append_child(&count_el)?;
         row.append_child(&main)?;
+        self.ws_rows.insert(ws.to_string(), row.clone());
+        if let (false, Some(line)) = (asleep, state.workspace_preview(ws)) {
+            row.append_child(text_el(&doc, "div", "ws-preview m-only", line)?.unchecked_ref())?;
+        }
         list.append_child(&row)?;
 
         // click = select
@@ -1400,6 +1448,10 @@ impl Chrome {
             .is_some_and(|el| el.class_name() == "pane-tab");
         let scroll = self.pane_tabs.scroll_left();
         self.pane_tabs.set_inner_html("");
+        if phone_layout() {
+            return self.build_pane_pill(state, panes);
+        }
+        self.pane_tabs.remove_attribute("data-pill")?;
         if panes.len() < 2 {
             self.pane_tabs.set_attribute("hidden", "")?;
             return Ok(());
@@ -1492,6 +1544,50 @@ impl Chrome {
             self.pane_tabs
                 .set_scroll_left(self.pane_tabs.scroll_left() + offset as i32);
         }
+        Ok(())
+    }
+
+    /// Phone: the pane strip becomes a floating pill of pane creatures (the
+    /// shown pane ringed), then + for a new pane and ⌨ for the keyboard.
+    fn build_pane_pill(&mut self, state: &ClientState, panes: &[&PaneInfo]) -> Result<(), JsValue> {
+        let Some(first) = panes.first() else {
+            self.pane_tabs.set_attribute("hidden", "")?;
+            return Ok(());
+        };
+        self.pane_tabs.remove_attribute("hidden")?;
+        self.pane_tabs.set_attribute("data-pill", "")?;
+        let ws = first.workspace.as_str();
+        let lead = state.workspace_leads.get(ws).map(String::as_str);
+        let focused = state.focused_pane_in(ws).map(|p| p.slug.clone());
+        for pane in panes {
+            let seed = crate::phone::pill_seed(&pane.slug, ws, lead, &first.slug);
+            let on = focused.as_deref() == Some(pane.slug.as_str());
+            let b = mk(
+                &self.doc,
+                "button",
+                if on { "pill-pane on" } else { "pill-pane" },
+            )?;
+            b.set_attribute("type", "button")?;
+            b.set_attribute("aria-label", &pane.name)?;
+            b.set_inner_html(&crate::phone::sprite_svg(seed, 24));
+            let actions = self.actions.clone();
+            let slug = pane.slug.clone();
+            bind_click(&b, &mut self.structural, move |ev| {
+                ev.prevent_default();
+                actions.focus_pane(&slug);
+            })?;
+            self.pane_tabs.append_child(&b)?;
+        }
+        let add = text_el(&self.doc, "button", "pill-add", "+")?;
+        add.set_attribute("aria-label", "new pane")?;
+        let actions = self.actions.clone();
+        bind_click(&add, &mut self.structural, move |_| actions.summon())?;
+        self.pane_tabs.append_child(&add)?;
+        self.pane_tabs
+            .append_child(mk(&self.doc, "span", "pill-sep")?.unchecked_ref())?;
+        let kb = text_el(&self.doc, "button", "pill-kb", "⌨")?;
+        kb.set_attribute("aria-label", "keyboard")?;
+        self.pane_tabs.append_child(&kb)?;
         Ok(())
     }
 
@@ -1751,6 +1847,27 @@ impl Chrome {
         if let Err(e) = self.render_awaken(state) {
             log("chrome: awaken bar render failed", &e);
         }
+    }
+
+    /// Set one circle row's last-line preview without a rebuild.
+    pub fn update_preview(&self, state: &ClientState, ws: &str) -> Result<(), JsValue> {
+        let Some(row) = self.ws_rows.get(ws) else {
+            return Ok(());
+        };
+        let line = state
+            .workspace_preview(ws)
+            .filter(|_| !state.workspace_asleep(ws));
+        match (row.query_selector(".ws-preview")?, line) {
+            (Some(el), Some(line)) => el.set_text_content(Some(line)),
+            (Some(el), None) => el.remove(),
+            (None, Some(line)) => {
+                row.append_child(
+                    text_el(&self.doc, "div", "ws-preview m-only", line)?.unchecked_ref(),
+                )?;
+            }
+            (None, None) => {}
+        }
+        Ok(())
     }
 
     fn apply_badges(&mut self, state: &ClientState) {

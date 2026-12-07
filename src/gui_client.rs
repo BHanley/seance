@@ -819,7 +819,11 @@ fn connection_supervisor(
                                     continue;
                                 }
                             }
-                            eprintln!("[seance gui] bad event: {e}: {line}");
+                            // A newer daemon's event this build doesn't know:
+                            // nothing to do with it, so say nothing.
+                            if !e.to_string().contains("unknown variant") {
+                                eprintln!("[seance gui] bad event: {e}: {line}");
+                            }
                         }
                     }
                 }

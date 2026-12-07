@@ -154,6 +154,10 @@ pub struct Engine {
     pub(crate) last_record_grid: HashMap<String, Instant>,
     /// FlushGrid already scheduled for this slug (avoid timer storms).
     grid_flush_pending: HashSet<String>,
+    /// Preview line per pane, with its throttle clock (`GuiEvent::PaneLine`).
+    pane_lines: HashMap<String, String>,
+    line_pushed_at: HashMap<String, Instant>,
+    line_flush_pending: HashSet<String>,
     /// Last cells we broadcast per pane — enables row-damage frames + skip
     /// when nothing changed.
     last_grid_cells: HashMap<String, LastGridFrame>,
@@ -245,6 +249,9 @@ impl Engine {
             recorder: None,
             last_record_grid: HashMap::new(),
             grid_flush_pending: HashSet::new(),
+            pane_lines: HashMap::new(),
+            line_pushed_at: HashMap::new(),
+            line_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
             pane_busy: HashSet::new(),
             pane_ports: HashMap::new(),
@@ -328,6 +335,9 @@ impl Engine {
             recorder: None,
             last_record_grid: HashMap::new(),
             grid_flush_pending: HashSet::new(),
+            pane_lines: HashMap::new(),
+            line_pushed_at: HashMap::new(),
+            line_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
             pane_busy: HashSet::new(),
             pane_ports: HashMap::new(),
@@ -486,6 +496,9 @@ impl Engine {
             recorder: None,
             last_record_grid: HashMap::new(),
             grid_flush_pending: HashSet::new(),
+            pane_lines: HashMap::new(),
+            line_pushed_at: HashMap::new(),
+            line_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
             pane_busy: HashSet::new(),
             pane_ports: HashMap::new(),

@@ -76,6 +76,10 @@ pub enum SessionEvent {
         slug: String,
         t_ms: u64,
     },
+    /// The throttle window for a pane's preview line ran out.
+    FlushLine {
+        slug: String,
+    },
     /// BEL from the pane's program.
     Bell {
         slug: String,
@@ -726,6 +730,44 @@ impl PtySession {
     pub fn scroll_to_bottom(&self) {
         self.term.lock().scroll_display(Scroll::Bottom);
         self.rev.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Scroll so the last prompt line in scrollback sits at the top of the
+    /// view. False when there is none (or it is already on screen at the live
+    /// bottom, where there is nothing to scroll to).
+    pub fn jump_to_last_prompt(&self) -> bool {
+        let mut term = self.term.lock();
+        let grid = term.grid();
+        let top = -(grid.history_size() as i32);
+        let mut found = None;
+        let text_of = |i: i32| -> String {
+            let row = &grid[Line(i)];
+            (0..grid.columns()).map(|c| row[Column(c)].c).collect()
+        };
+        for line_idx in (top..grid.screen_lines() as i32).rev() {
+            let text = text_of(line_idx);
+            if !seance_core::prompt::is_prompt_line(&text) {
+                continue;
+            }
+            let above = if line_idx > top {
+                text_of(line_idx - 1)
+            } else {
+                String::new()
+            };
+            if seance_core::prompt::is_sent_prompt(&text, &above) {
+                found = Some(line_idx);
+                break;
+            }
+        }
+        let Some(line) = found else { return false };
+        let want = (-line).max(0);
+        let have = grid.display_offset() as i32;
+        if want == have {
+            return false;
+        }
+        term.scroll_display(Scroll::Delta(want - have));
+        self.rev.fetch_add(1, Ordering::SeqCst);
+        true
     }
 
     pub fn bump_rev(&self) {
