@@ -103,11 +103,7 @@ fn build() {
         return;
     };
     root.set_id("grimoire-overlay");
-    root.set_inner_html(if crate::ui::phone_layout() {
-        PHONE_CARD_HTML
-    } else {
-        CARD_HTML
-    });
+    root.set_inner_html(CARD_HTML);
     set_display(&root, false);
 
     // Backdrop (or ✕) click closes; clicks inside the card are ignored.
@@ -202,49 +198,6 @@ border:1px dashed var(--border,#352C2E);background:rgba(0,0,0,.18);opacity:.62;}
 #grimoire-card .g-foot{margin-top:20px;padding-top:10px;
 border-top:1px solid var(--border,#352C2E);font-size:11px;
 color:var(--text-faint,#69605D);}"#;
-
-/// The phone's help card (Orb guide): plain words, only features the phone
-/// page has. Edit the text here.
-const PHONE_CARD_HTML: &str = r##"<div id="grimoire-card">
-<div id="grimoire-close" title="close">✕</div>
-
-<div class="g-title">Orb guide</div>
-<p class="g-lede">Orb shows your terminals on your phone, grouped, so you can watch them and type into them.</p>
-
-<h1>The menu</h1>
-<ul>
-<li>Tap ☰ to open it. Groups are at the top.</li>
-<li>Sessions in the group show as cards with their last line. Tap one to open it.</li>
-<li>+ group and + session are at the top. + new terminal is at the bottom.</li>
-</ul>
-
-<h1>Typing</h1>
-<ul>
-<li>Tap ⌨ to open the typing line and key bar.</li>
-<li>Type in the line. ⏎ sends it. ⇧⏎ starts a new line without sending.</li>
-<li>The key bar has esc, tab, ctrl (tap it, then a key) and paste.</li>
-<li>■ stop sends esc and keeps what you typed.</li>
-<li>The round pad moves the cursor: tap an edge for one step, hold to repeat.</li>
-</ul>
-
-<h1>⚡ Macros</h1>
-<ul>
-<li>Tap ⚡ to open the tray. The keyboard goes down.</li>
-<li>Tap a tile to send it. Hold a tile to edit it.</li>
-<li>Tap + to add one. Reset to starters is in the edit window.</li>
-</ul>
-
-<h1>Looks</h1>
-<ul>
-<li>Tap the title at the top to open the menu. Pick a look there.</li>
-<li>There are 5 looks. Your pick is saved on this phone.</li>
-</ul>
-
-<h1>Tips</h1>
-<ul>
-<li>Pinch a terminal with two fingers to change the font size.</li>
-</ul>
-</div>"##;
 
 /// The book. Static, hand-authored — mirrors `render_help()` section for
 /// section, rewritten for what a browser can actually do.
@@ -367,7 +320,7 @@ listed so the absence is legible rather than mysterious.</p>
 <tr><td class="k">ctrl+shift+f</td><td class="d">jump to the last failed shell command</td></tr>
 </table>
 <p class="note">also native-only today: whisper (💬), one-click arm (⚡), the pad
-drawer (▤) and the file-history scrubber. the
+drawer (▤), the phone/telegram card (☎) and the file-history scrubber. the
 notes themselves are not gone — the agent still reads and writes
 <code>$SEANCE_SCRATCHPAD</code>; you just cannot flip a pane over here yet.</p>
 </div>

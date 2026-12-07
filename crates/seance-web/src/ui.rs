@@ -59,7 +59,7 @@
 //!    costs a live agent.
 //! 6. **No shelve / pop-out / notes-flip / pad / phone / arm chips** on the pane
 //!    header, and no per-pane sidebar rows — those native affordances need a
-//!    second OS window or the scratchpad drawer. Pane
+//!    second OS window, the scratchpad drawer or the telegram seam. Pane
 //!    identity lives on the tile header, as it does natively.
 //!
 //! # Two update paths
@@ -584,20 +584,7 @@ impl Chrome {
             } else {
                 "empty — move a circle here from its menu"
             };
-            if phone_layout() && !filtered {
-                // Phone: a card that starts a terminal here, not a ctl command.
-                let card = mk(&doc, "button", "empty-card")?;
-                card.set_attribute("type", "button")?;
-                let note = text_el(&doc, "span", "empty-card-msg", "No sessions here yet.")?;
-                card.append_child(note.unchecked_ref())?;
-                let go = text_el(&doc, "span", "empty-card-go", "+ new terminal")?;
-                card.append_child(go.unchecked_ref())?;
-                let actions = self.actions.clone();
-                bind_click(&card, &mut self.structural, move |_| actions.summon())?;
-                list.append_child(&card)?;
-            } else {
-                list.append_child(text_el(&doc, "div", "empty-hint", msg)?.unchecked_ref())?;
-            }
+            list.append_child(text_el(&doc, "div", "empty-hint", msg)?.unchecked_ref())?;
         }
         for ws in &circles {
             self.build_ws_row(&list, state, ws, selected)?;
@@ -1360,12 +1347,7 @@ impl Chrome {
         let activity = text_el(&doc, "button", "foot-btn", "≋")?;
         activity.set_attribute("title", "activity feed — who did what, live")?;
         let help = text_el(&doc, "button", "foot-btn foot-help", "?")?;
-        if phone_layout() {
-            help.set_attribute("title", "Orb guide")?;
-            help.set_attribute("aria-label", "Orb guide")?;
-        } else {
-            help.set_attribute("title", "open the grimoire — full guide to seance")?;
-        }
+        help.set_attribute("title", "open the grimoire — full guide to seance")?;
 
         footer.append_child(&summon)?;
         footer.append_child(&activity)?;
@@ -2926,19 +2908,7 @@ fn gui_menu_render(
     )?;
 
     let help = mk(doc, "div", "gui-menu-row gui-menu-help")?;
-    help.append_child(
-        text_el(
-            doc,
-            "span",
-            "gui-menu-label",
-            if phone_layout() {
-                "Orb guide"
-            } else {
-                "grimoire"
-            },
-        )?
-        .unchecked_ref(),
-    )?;
+    help.append_child(text_el(doc, "span", "gui-menu-label", "grimoire")?.unchecked_ref())?;
     help.append_child(text_el(doc, "span", "gui-menu-count", "?")?.unchecked_ref())?;
     card.append_child(&help)?;
     {
@@ -3282,7 +3252,7 @@ mod tests {
     fn parse_matches_the_native_config_shape() {
         // A legacy "workspace" key must still parse (ignored since 0.9.20).
         let v: Vec<QlEntry> = serde_json::from_str(
-            r#"[{"name":"project","cwd":"~/work/project","command":"claude","workspace":"project"},
+            r#"[{"name":"vita","cwd":"~/work/vita","command":"claude","workspace":"vita"},
                 {"name":"scratch"}]"#,
         )
         .unwrap();

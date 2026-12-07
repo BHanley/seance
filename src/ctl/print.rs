@@ -342,7 +342,7 @@ pub(crate) fn ensure_trailing_newline(s: &str) {
 }
 
 // ---------------------------------------------------------------------------
-// Event-driven wait wake + boot clear + export/prompts
+// Event-driven wait wake + boot clear + phone/export/prompts
 // ---------------------------------------------------------------------------
 
 /// Background: subscribe to the event bus and poke `tx` when something changes
@@ -422,6 +422,7 @@ COMMANDS:
          --owner none  --ready  --any  --timeout S
     task|inbox [--id ID] [PANE]   durable inject body (default: self)
     doctor                        agent profiles + binary health
+    phone [PANE]                  open telegram topic + seed roster/ctl how-to
     prompts [query]               precanned prompt library
     skill                         full agent contract (paste into workers)
     help

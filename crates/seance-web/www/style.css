@@ -3072,35 +3072,13 @@ body.m-kb-open #m-bar {
     box-shadow: 0 2px 0 var(--mk-bbc);
   }
   #sidebar .brand-mark {
-    position: relative;
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border-radius: 0;
     font-size: 0;
-    background: url("orb-logo.svg") center / contain no-repeat;
+    background: url("icon-192.png") center / contain no-repeat;
     image-rendering: pixelated;
-  }
-  #sidebar .brand-mark::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    top: 61.4%;
-    width: 26px;
-    height: 26px;
-    margin: -13px 0 0 -13px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(255, 200, 90, 0.85) 0, rgba(255, 170, 60, 0.35) 45%, transparent 70%);
-    mix-blend-mode: screen;
-    pointer-events: none;
-    animation: orb-pulse 2.4s ease-in-out infinite;
-  }
-  @keyframes orb-pulse {
-    0%, 100% { opacity: 0.25; transform: scale(0.85); }
-    50% { opacity: 1; transform: scale(1.15); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    #sidebar .brand-mark::after { animation: none; opacity: 0.6; }
   }
   #sidebar .brand-name {
     font-size: 14px;
@@ -3138,7 +3116,8 @@ body.m-kb-open #m-bar {
   }
   #sidebar .pin-rule,
   #sidebar .ql-strip,
-  #sidebar .ws-banish {
+  #sidebar .ws-banish,
+  #sidebar .ws-row .ws-preview {
     display: none;
   }
   #sidebar .space-row,
@@ -3150,83 +3129,28 @@ body.m-kb-open #m-bar {
     font-size: 15px;
   }
   #sidebar .space-row {
-    height: 36px;
+    height: 46px;
     padding: 0 12px;
   }
-  /* A session is a card: key-colored bar over a dark well holding the
-     circle's last line. Asleep circles have no preview, so no well. */
-  #sidebar .ws-row {
-    min-height: 0;
-    margin-bottom: 8px;
-    border-color: var(--mk-line);
-    border-bottom: 5px solid var(--mk-bbc);
-  }
   #sidebar .ws-main {
-    height: 28px;
-    padding: 0 10px;
+    height: 42px;
+    padding: 0 12px;
     border-left: 0;
-    background: var(--mk-key);
-  }
-  #sidebar .ws-row .ws-preview {
-    margin: 0;
-    padding: 6px 10px 8px;
-    font-size: 12px;
-  }
-  #sidebar .ws-row .ws-preview::before {
-    content: "> ";
-  }
-  #sidebar .empty-card {
-    display: block;
-    width: calc(100% - 20px);
-    margin: 0 10px 8px;
-    padding: 0;
-    text-align: left;
-    background: var(--mk-ground);
-    border: 2px solid var(--mk-line);
-    border-bottom: 5px solid var(--mk-bbc);
-    color: var(--text-dim);
-    font: inherit;
-  }
-  #sidebar .empty-card-msg {
-    display: block;
-    padding: 6px 10px;
-    background: var(--mk-key);
-    color: var(--key-fg, var(--text-dim));
-    font-size: 13px;
-  }
-  #sidebar .empty-card-go {
-    display: block;
-    padding: 8px 10px 10px;
-    color: var(--mk-on);
-    font: 600 13px var(--mono);
-  }
-  #sidebar .ws-row .ws-preview:empty {
-    display: none;
-  }
-  #sidebar .ws-row:not(.selected) .ws-main {
-    color: var(--key-fg, var(--text-dim));
-  }
-  #sidebar .ws-row:not(.selected) .ws-stat,
-  #sidebar .ws-row:not(.selected) .ws-count {
-    color: inherit;
-    opacity: 0.7;
+    background: none;
   }
   #sidebar .ws-row.in-mode .ws-main {
     border-left: 3px solid var(--violet);
   }
-  #sidebar .space-row.current {
-    background: var(--mk-bg);
-    border-color: var(--mk-on-line);
-    color: var(--mk-on);
-  }
+  #sidebar .space-row.current,
   #sidebar .ws-row.selected {
+    background: var(--mk-bg);
     border-color: var(--mk-on-line);
     border-bottom: 5px solid var(--mk-on-bbc);
     color: var(--mk-on);
   }
   #sidebar .ws-row .ws-name,
   #sidebar .ws-row.selected .ws-name {
-    font-size: 13px;
+    font-size: 15px;
     color: inherit;
   }
   #sidebar .ws-row.needs:not(.selected) .ws-name {

@@ -1,7 +1,7 @@
 //! Non-blocking cache over the daemon fs bridge for RENDER-path reads.
 //!
 //! Render code must never block on the bridge, but several surfaces (pad
-//! drawer sidecars, prompt library) want daemon-side file
+//! drawer sidecars, phone-bind chips, prompt library) want daemon-side file
 //! contents while painting. The contract:
 //!
 //! - [`RemoteCache::get`] is render-safe: it marks the path as *wanted* and
@@ -12,7 +12,7 @@
 //!   old local-disk poll cadence — data is at most one tick stale.
 //! - [`RemoteCache::fetch_now`] is a blocking fetch-and-store for background
 //!   event paths that need the fresh value immediately (e.g. right after
-//!   a ctl command writes a sidecar file).
+//!   `seance ctl phone` writes the bind file).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};

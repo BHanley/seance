@@ -1048,7 +1048,7 @@ mod tests {
     }
 
     // Live grok 4.7 frames, 2026-10-07 (opt-in banner above the composer).
-    const GROK_TOP: &str = "  master ~/work/project                       1.8K / 256K │ [Dashboard]
+    const GROK_TOP: &str = "  master ~/work/vita                       1.8K / 256K │ [Dashboard]
      ❯ reply with exactly the word banana and nothing else          12:44 PM
 ";
     const GROK_BOX_TOP: &str = "  Help improve Grok                       [Opt out] [Opt in]

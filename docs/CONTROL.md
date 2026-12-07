@@ -404,7 +404,7 @@ Three ways to arm an agent (any CLI with shell access — not vendor-specific):
    - Codex: a gated paragraph in `~/.codex/AGENTS.md` telling it to run
      `seance ctl whoami` and `seance ctl skill` first when `SEANCE_SESSION` is
      set (Codex has no session-start hook).
-   zack's setup: `host/scripts/seance_session_context.sh`.
+   zack's setup: `vita/scripts/seance_session_context.sh`.
 
 Default `new` pane command is a **shell** (human can always take the keyboard).
 Pass `--command claude` / `codex` / `grok` / … for an agent worker.

@@ -7,8 +7,8 @@
 //! {"menus": [{
 //!   "id": "meetings",
 //!   "title": "meeting",
-//!   "list_cmd": "python3 ~/work/project/scripts/seance_host_meetings.py list",
-//!   "select_cmd": "python3 ~/work/project/scripts/seance_host_meetings.py select {id}",
+//!   "list_cmd": "python3 ~/work/vita/scripts/seance_host_meetings.py list",
+//!   "select_cmd": "python3 ~/work/vita/scripts/seance_host_meetings.py select {id}",
 //!   "empty": "no meetings in the next 7 days"
 //! }]}
 //! ```

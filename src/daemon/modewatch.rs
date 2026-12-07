@@ -3,12 +3,12 @@
 //! which circles are in the mode (`Engine::ingest_mode_state`).
 //!
 //! The host owns the state because seance can't see most of the ways in and
-//! out of it (the host's AFK is entered from the phone, expires on a TTL, ends
-//! with "release" in the host app). seance's own menu toggle only holds the badge
+//! out of it (vita's AFK is entered from the phone, expires on a TTL, ends
+//! with "release" in telegram). seance's own menu toggle only holds the badge
 //! until a poll agrees; while one is pending the mode polls every
 //! [`PENDING_POLL`] so the confirmation lands quickly.
 //!
-//! The command runs with the engine UNLOCKED (the host's takes ~1–2s and itself
+//! The command runs with the engine UNLOCKED (vita's takes ~1–2s and itself
 //! calls `seance ctl list`, which needs the engine) — only the ingest locks.
 
 use std::collections::HashMap;

@@ -408,7 +408,7 @@ mod tests {
     fn slugify_lowercases_and_strips_punctuation() {
         assert_eq!(slugify("Foo_Bar.Baz"), "foo-bar-baz");
         assert_eq!(slugify("rwgps/prod"), "rwgps-prod");
-        assert_eq!(slugify("~/work/project"), "work-project");
+        assert_eq!(slugify("~/work/vita"), "work-vita");
     }
 
     #[test]
@@ -474,8 +474,8 @@ mod tests {
                     pane_id: new_identity_uuid(),
                     kind: "terminal".to_string(),
                     workspace: "main".to_string(),
-                    name: "Project".to_string(),
-                    slug: "project".to_string(),
+                    name: "Vita".to_string(),
+                    slug: "vita".to_string(),
                     cwd: "/home/agent/project".to_string(),
                     command: "claude".to_string(),
                     tiled: true,
@@ -485,7 +485,7 @@ mod tests {
                     status: Some("working".into()),
                     status_note: None,
                     pad_rev: 2,
-                    owner: Some("agent:project".into()),
+                    owner: Some("agent:vita".into()),
                     drive_mode: Some("pair".into()),
                     exited: false,
                     exit_code: None,
@@ -518,7 +518,7 @@ mod tests {
             sidebar_width: Some(280.0),
             drawer_width: None,
             drawer_open: true,
-            active_slug: Some("project".to_string()),
+            active_slug: Some("vita".to_string()),
             selected_workspace: Some("main".to_string()),
             extra_workspaces: vec![],
             workspace_order: vec![],
@@ -549,8 +549,8 @@ mod tests {
         );
 
         assert_eq!(loaded.panes.len(), 2);
-        assert_eq!(loaded.panes[0].name, "Project");
-        assert_eq!(loaded.panes[0].slug, "project");
+        assert_eq!(loaded.panes[0].name, "Vita");
+        assert_eq!(loaded.panes[0].slug, "vita");
         assert_eq!(loaded.panes[0].cwd, "/home/agent/project");
         assert!(loaded.panes[0].tiled);
         assert!(loaded.panes[0].resume_on_restore);
@@ -560,7 +560,7 @@ mod tests {
         assert_eq!(loaded.sidebar_width, Some(280.0));
         assert_eq!(loaded.drawer_width, None);
         assert!(loaded.drawer_open);
-        assert_eq!(loaded.active_slug.as_deref(), Some("project"));
+        assert_eq!(loaded.active_slug.as_deref(), Some("vita"));
         assert_eq!(loaded.window_size, Some((1280.0, 800.0)));
     }
 
