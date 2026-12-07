@@ -1086,7 +1086,13 @@ fn open_gui_stream() -> Result<UnixStream> {
     let _ = stream.set_read_timeout(None);
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let mut writer = stream.try_clone()?;
-    writer.write_all(crate::runtime::protocol::hello_line("gui").as_bytes())?;
+    let hello = crate::runtime::protocol::Hello {
+        role: "gui".into(),
+        v: None,
+        build: Some(env!("CARGO_PKG_VERSION").into()),
+        host: Some(crate::sysopen::this_machine()),
+    };
+    writer.write_all(format!("{}\n", serde_json::to_string(&hello)?).as_bytes())?;
     writer.flush()?;
     Ok(stream)
 }

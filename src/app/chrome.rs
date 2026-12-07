@@ -450,6 +450,8 @@ pub(super) fn render_pane(
     lead_tasks: Option<(usize, bool)>,
     // The skin's wall torch for this pane and its frame, when the skin has torches.
     torch: Option<(crate::torch::Torch, u64)>,
+    // Ports this pane serves, and which one's menu is open.
+    ports: (Vec<seance_core::ports::ListenPort>, Option<u16>),
     cx: &Context<SeanceApp>,
 ) -> impl IntoElement {
     let (task_count, tasks_open) = match lead_tasks {
@@ -774,6 +776,11 @@ pub(super) fn render_pane(
                             format!("{} — {}", pane_name, title)
                         })
                         .into_any_element(),
+                })
+                .when(!is_flipped, |d| {
+                    d.children(ports.0.iter().map(|lp| {
+                        super::port_menu::render_port_chip(&slug, lp, ports.1 == Some(lp.port), cx)
+                    }))
                 })
                 .when(has_terminal && !is_flipped, |d| {
                     d.child(
