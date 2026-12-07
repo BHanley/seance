@@ -1662,6 +1662,7 @@ fn open_lands_on_the_window_with_the_newest_activity() {
         let open = |eng: &mut Engine| {
             eng.handle_control(ControlRequest::Open {
                 target: "https://example.com".into(),
+                on: None,
                 scope: None,
                 from: None,
             })
@@ -1696,6 +1697,7 @@ fn open_lands_on_the_window_with_the_newest_activity() {
         // A file that isn't on the daemon's machine is refused with one line.
         let r = eng.handle_control(ControlRequest::Open {
             target: "/no/such/seance-open-file.png".into(),
+            on: None,
             scope: None,
             from: None,
         });
@@ -1753,6 +1755,45 @@ fn a_shared_copy_reaches_the_other_windows_only() {
 }
 
 #[test]
+fn open_on_a_machine_picks_that_machines_window() {
+    with_test_state_dir("gui-open-on", || {
+        let scratch = temp_scratch("gui-open-on");
+        let (mut eng, _rx) = Engine::bare_for_test(scratch.clone());
+        let mac = FakeGui::attach_to(&mut eng);
+        let xps = FakeGui::attach_to(&mut eng);
+        eng.set_window_host(&mac.id, Some("Mac".into()));
+        eng.set_window_host(&xps.id, Some("XPS".into()));
+        mac.drain();
+        xps.drain();
+        let r = eng.handle_control(ControlRequest::Open {
+            target: "http://localhost:5173/".into(),
+            on: Some("mac".into()),
+            scope: None,
+            from: None,
+        });
+        assert!(r.ok);
+        assert!(mac
+            .drain()
+            .iter()
+            .any(|e| matches!(e, GuiEvent::OpenTarget { .. })));
+        assert!(xps.drain().is_empty());
+        let r = eng.handle_control(ControlRequest::Open {
+            target: "http://localhost:5173/".into(),
+            on: Some("pi".into()),
+            scope: None,
+            from: None,
+        });
+        assert!(
+            !r.ok
+                && r.error
+                    .unwrap()
+                    .contains("no Seance window is open on the PI")
+        );
+        let _ = std::fs::remove_dir_all(&scratch);
+    });
+}
+
+#[test]
 fn closing_a_pane_offers_undo_and_remembers_its_spot() {
     with_test_state_dir("gui-undo", || {
         let scratch = temp_scratch("gui-undo");
@@ -1798,6 +1839,61 @@ fn closing_a_pane_offers_undo_and_remembers_its_spot() {
             from: None,
         });
         assert_eq!(eng.closed.len(), 1);
+        let _ = std::fs::remove_dir_all(&scratch);
+    });
+}
+
+#[test]
+fn a_port_start_posts_one_serve_line_and_its_stop_closes_the_forward() {
+    with_test_state_dir("gui-ports", || {
+        let scratch = temp_scratch("gui-ports");
+        let (mut eng, _rx) = Engine::bare_for_test(scratch.clone());
+        eng.push_stub_pane("web", "lab");
+        eng.tailnet_dns = Some("xps.example.ts.net".into());
+        let g = FakeGui::attach_to(&mut eng);
+        g.drain();
+        let vite = seance_core::ports::ListenPort {
+            port: 5173,
+            name: "vite".into(),
+            ..Default::default()
+        };
+        let reading =
+            || std::collections::BTreeMap::from([("web".to_string(), vec![vite.clone()])]);
+        let pad = |eng: &Engine| {
+            let path = eng
+                .panes
+                .iter()
+                .find(|p| p.slug == "web")
+                .unwrap()
+                .scratch_path
+                .clone();
+            std::fs::read_to_string(path).unwrap_or_default()
+        };
+
+        assert_eq!(eng.ingest_ports(reading(), "XPS"), (vec![5173], vec![]));
+        assert!(g
+            .drain()
+            .iter()
+            .any(|e| matches!(e, GuiEvent::PanePorts { ports, .. } if ports.len() == 1)));
+        let first = pad(&eng);
+        assert_eq!(first.matches("serve: ").count(), 1);
+        assert!(first
+            .contains("📱\nserve: web on the XPS :5173 (vite) http://xps.example.ts.net:5173/"));
+
+        // Still listening: nothing new, no second line.
+        assert_eq!(eng.ingest_ports(reading(), "XPS"), (vec![], vec![]));
+        assert!(g.drain().is_empty());
+        assert_eq!(pad(&eng), first);
+
+        // Stopped: the chip goes and the forward closes.
+        assert_eq!(
+            eng.ingest_ports(Default::default(), "XPS"),
+            (vec![], vec![5173])
+        );
+        assert!(g
+            .drain()
+            .iter()
+            .any(|e| matches!(e, GuiEvent::PanePorts { ports, .. } if ports.is_empty())));
         let _ = std::fs::remove_dir_all(&scratch);
     });
 }

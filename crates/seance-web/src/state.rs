@@ -914,6 +914,12 @@ impl ClientState {
             GuiEvent::Ack { .. } | GuiEvent::FsResult { .. } => Applied::Nothing,
             // Sound, desktop notifications and clipboard are native-client only.
             GuiEvent::PaneAlert { .. } | GuiEvent::PaneClipboard { .. } => Applied::Nothing,
+            GuiEvent::PanePorts { pane, ports } => {
+                if let Some(p) = self.panes.iter_mut().find(|p| p.slug == pane) {
+                    p.ports = ports;
+                }
+                Applied::Nothing
+            }
             GuiEvent::OpenTarget { target } => Applied::Open {
                 target: target.clone(),
             },

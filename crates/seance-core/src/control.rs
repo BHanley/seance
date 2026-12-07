@@ -647,6 +647,10 @@ pub enum ControlRequest {
     /// Open a URL or file on the window the human is watching (or their phone).
     Open {
         target: String,
+        /// "mac", "xps" (a machine's window) or "phone" (a 📱 link to the
+        /// circle's thread); None = the window being watched.
+        #[serde(default)]
+        on: Option<String>,
         #[serde(default)]
         scope: Option<String>,
         #[serde(default)]

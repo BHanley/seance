@@ -433,8 +433,9 @@ pub(crate) fn with_identity(
         },
         Doctor { .. } => Doctor { scope, from },
         Brief { .. } => Brief { scope, from },
-        Open { target, .. } => Open {
+        Open { target, on, .. } => Open {
             target,
+            on,
             scope,
             from,
         },
@@ -664,8 +665,12 @@ pub(crate) fn parse_note(args: Vec<String>) -> Result<ControlRequest, String> {
 /// `seance open URL|FILE`. A relative file path is made absolute here, because
 /// the window that opens it doesn't share this shell's cwd.
 pub(crate) fn parse_open(args: Vec<String>) -> Result<ControlRequest, String> {
+    let (on, args) = match args.as_slice() {
+        [flag, on, rest @ ..] if flag == "--on" => (Some(on.to_ascii_lowercase()), rest.to_vec()),
+        _ => (None, args),
+    };
     let [target] = args.as_slice() else {
-        return Err("open: expected one URL or FILE".into());
+        return Err("open: expected [--on mac|xps|phone] URL|FILE".into());
     };
     let target = match seance_core::openroute::classify(target) {
         seance_core::openroute::OpenTarget::Url(u) => u,
@@ -676,6 +681,7 @@ pub(crate) fn parse_open(args: Vec<String>) -> Result<ControlRequest, String> {
     };
     Ok(ControlRequest::Open {
         target,
+        on,
         scope: None,
         from: None,
     })
