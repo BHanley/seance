@@ -2926,7 +2926,19 @@ fn gui_menu_render(
     )?;
 
     let help = mk(doc, "div", "gui-menu-row gui-menu-help")?;
-    help.append_child(text_el(doc, "span", "gui-menu-label", "grimoire")?.unchecked_ref())?;
+    help.append_child(
+        text_el(
+            doc,
+            "span",
+            "gui-menu-label",
+            if phone_layout() {
+                "Orb guide"
+            } else {
+                "grimoire"
+            },
+        )?
+        .unchecked_ref(),
+    )?;
     help.append_child(text_el(doc, "span", "gui-menu-count", "?")?.unchecked_ref())?;
     card.append_child(&help)?;
     {
