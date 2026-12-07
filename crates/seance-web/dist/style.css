@@ -3175,6 +3175,31 @@ body.m-kb-open #m-bar {
   #sidebar .ws-row .ws-preview::before {
     content: "> ";
   }
+  #sidebar .empty-card {
+    display: block;
+    width: calc(100% - 20px);
+    margin: 0 10px 8px;
+    padding: 0;
+    text-align: left;
+    background: var(--mk-ground);
+    border: 2px solid var(--mk-line);
+    border-bottom: 5px solid var(--mk-bbc);
+    color: var(--text-dim);
+    font: inherit;
+  }
+  #sidebar .empty-card-msg {
+    display: block;
+    padding: 6px 10px;
+    background: var(--mk-key);
+    color: var(--key-fg, var(--text-dim));
+    font-size: 13px;
+  }
+  #sidebar .empty-card-go {
+    display: block;
+    padding: 8px 10px 10px;
+    color: var(--mk-on);
+    font: 600 13px var(--mono);
+  }
   #sidebar .ws-row .ws-preview:empty {
     display: none;
   }

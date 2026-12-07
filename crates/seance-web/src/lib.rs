@@ -1381,6 +1381,40 @@ impl Actions for AppActions {
     fn summon(&self) {
         let n = self.0.session_counter.get() + 1;
         self.0.session_counter.set(n);
+        // Phone, group on screen has no sessions: start the terminal in a fresh
+        // session in THIS group (the selected circle may belong to another one).
+        let empty_group = {
+            let st = self.0.state.borrow();
+            ui::phone_layout()
+                && st.rail_filter == state::RailFilter::All
+                && st.visible_workspaces().is_empty()
+        };
+        if empty_group {
+            let ws = {
+                let st = self.0.state.borrow();
+                let mut taken: Vec<String> = st.workspaces();
+                taken.extend(st.workspace_activity.keys().cloned());
+                taken.extend(st.workspace_touch.keys().cloned());
+                let refs: Vec<&str> = taken.iter().map(|s| s.as_str()).collect();
+                seance_core::util::unique_slug(&format!("term-{n}"), &refs)
+            };
+            self.0.send(&GuiRequest::Spawn {
+                name: format!("term-{n}"),
+                cwd: None,
+                command: None,
+                workspace: Some(ws.clone()),
+                file: None,
+                tiled: true,
+            });
+            // Hold the view on this group until the pane arrives and lands in it.
+            let mut st = self.0.state.borrow_mut();
+            let here = st.current_space();
+            st.rail_space = Some(here);
+            st.set_selected_workspace(Some(ws));
+            drop(st);
+            self.0.need_rebuild.set(true);
+            return;
+        }
         self.0.rename_next_spawn.set(true);
         self.0.send(&GuiRequest::Spawn {
             name: format!("term-{n}"),
