@@ -23,6 +23,9 @@ window is a disposable client. That is the use→develop→use loop.
   **exact** match — a stale GUI, `ctl`, or `seance web` bundle is refused with
   a version-skew error rather than talking a drifted protocol.
 - Override: `SEANCE_SOCKET` or `SEANCE_STATE_DIR` (state dir also moves data).
+- `SEANCE_MACHINE`: this machine's name in serve lines, port menus and
+  `seance open --on` (e.g. `XPS`); unset, it's "Mac" on macOS, else the host
+  name's first label in capitals.
 
 ## Phases
 

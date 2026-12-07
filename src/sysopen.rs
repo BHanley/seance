@@ -209,7 +209,8 @@ mod tests {
     }
 }
 
-/// This machine's short name ("Mac", "XPS"), as panes and menus say it.
+/// This machine's short name ("Mac", "XPS"), as panes and menus say it;
+/// `SEANCE_MACHINE` overrides the host name.
 pub fn this_machine() -> String {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
@@ -217,7 +218,8 @@ pub fn this_machine() -> String {
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_default();
-        seance_core::ports::machine_label(std::env::consts::OS, &host)
+        let set = std::env::var("SEANCE_MACHINE").ok();
+        seance_core::ports::machine_name(set.as_deref(), std::env::consts::OS, &host)
     })
     .clone()
 }

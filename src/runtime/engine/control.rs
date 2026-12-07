@@ -1499,10 +1499,40 @@ impl Engine {
             Open {
                 target,
                 on: Some(on),
-                from: Some(from),
+                from,
                 ..
             } if on == "phone" => {
-                self.phone_note(&from, &format!("Open on your phone: {target}"));
+                // localhost on the phone is the phone: send this machine's
+                // tailnet name, and open that port's forward.
+                let dns = self.tailnet_dns.clone().unwrap_or_default();
+                let link = seance_core::ports::phone_link(&dns, &target);
+                let forwarded = link.is_some();
+                if forwarded {
+                    if dns.is_empty() {
+                        return err(
+                            "open: this machine isn't on Tailscale, so the phone can't reach it"
+                                .into(),
+                        );
+                    }
+                    let port = seance_core::ports::loopback_port(&target).unwrap_or_default();
+                    if let Err(e) = self.want_phone(port) {
+                        return err(e);
+                    }
+                }
+                let target = link.unwrap_or(target);
+                // The link goes to the pane's circle thread, so there must be
+                // one; without a pane (the phone's own serve card asking) the
+                // forward is open and the caller gets the link.
+                match from {
+                    Some(from) => self.phone_note(&from, &format!("Open on your phone: {target}")),
+                    None if forwarded => {}
+                    None => {
+                        return err(
+                            "open --on phone: run it from a pane, whose thread gets the link"
+                                .into(),
+                        )
+                    }
+                }
                 ok(json!({ "phone": target }))
             }
             Open { target, on, .. } => match self.open_on_viewer(&target, on.as_deref()) {

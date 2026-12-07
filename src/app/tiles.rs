@@ -222,6 +222,7 @@ impl SeanceApp {
                         self.lead_tasks_arg(pane),
                         self.pane_torch_frame(pane, cx),
                         self.ports_arg(&pane.slug),
+                        self.drop_arg(&pane.slug, cx),
                         cx,
                     )),
             )
@@ -342,6 +343,7 @@ impl SeanceApp {
                             self.lead_tasks_arg(left),
                             self.pane_torch_frame(left, cx),
                             self.ports_arg(&left.slug),
+                            self.drop_arg(&left.slug, cx),
                             cx,
                         )),
                 )
@@ -386,6 +388,7 @@ impl SeanceApp {
                             self.lead_tasks_arg(right),
                             self.pane_torch_frame(right, cx),
                             self.ports_arg(&right.slug),
+                            self.drop_arg(&right.slug, cx),
                             cx,
                         )),
                 )
@@ -484,6 +487,7 @@ impl SeanceApp {
                             self.lead_tasks_arg(pane),
                             self.pane_torch_frame(pane, cx),
                             self.ports_arg(&pane.slug),
+                            self.drop_arg(&pane.slug, cx),
                             cx,
                         )),
                 );

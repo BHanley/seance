@@ -169,6 +169,11 @@ pub struct Engine {
     /// MagicDNS name for the phone link.
     pub(crate) pane_ports: HashMap<String, Vec<seance_core::ports::ListenPort>>,
     pub(crate) tailnet_dns: Option<String>,
+    /// Ports the phone asked for ("Open on phone"): only these get a tailnet
+    /// forward, and each leaves the set when its server stops.
+    pub(crate) phone_ports: std::collections::BTreeSet<u16>,
+    /// Wakes the port watcher so a picked port's forward opens at once.
+    pub(crate) port_poke: Option<std::sync::mpsc::Sender<()>>,
     /// pane slug → when it last went busy or idle (unix ms): auto-sleep's
     /// clock, since output never stops on a Claude pane.
     pub(super) pane_busy_at: HashMap<String, u64>,
@@ -244,6 +249,8 @@ impl Engine {
             pane_busy: HashSet::new(),
             pane_ports: HashMap::new(),
             tailnet_dns: None,
+            phone_ports: Default::default(),
+            port_poke: None,
             pane_busy_at: HashMap::new(),
             started_ms: helpers::now_ms(),
             pane_woke_at: HashMap::new(),
@@ -325,6 +332,8 @@ impl Engine {
             pane_busy: HashSet::new(),
             pane_ports: HashMap::new(),
             tailnet_dns: None,
+            phone_ports: Default::default(),
+            port_poke: None,
             pane_busy_at: HashMap::new(),
             started_ms: helpers::now_ms(),
             pane_woke_at: HashMap::new(),
@@ -481,6 +490,8 @@ impl Engine {
             pane_busy: HashSet::new(),
             pane_ports: HashMap::new(),
             tailnet_dns: None,
+            phone_ports: Default::default(),
+            port_poke: None,
             pane_busy_at: HashMap::new(),
             started_ms: helpers::now_ms(),
             pane_woke_at: HashMap::new(),
