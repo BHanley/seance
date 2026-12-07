@@ -3072,13 +3072,35 @@ body.m-kb-open #m-bar {
     box-shadow: 0 2px 0 var(--mk-bbc);
   }
   #sidebar .brand-mark {
-    width: 28px;
-    height: 28px;
+    position: relative;
+    width: 30px;
+    height: 30px;
     padding: 0;
     border-radius: 0;
     font-size: 0;
-    background: url("icon-192.png") center / contain no-repeat;
+    background: url("orb-logo.svg") center / contain no-repeat;
     image-rendering: pixelated;
+  }
+  #sidebar .brand-mark::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 61.4%;
+    width: 26px;
+    height: 26px;
+    margin: -13px 0 0 -13px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 200, 90, 0.85) 0, rgba(255, 170, 60, 0.35) 45%, transparent 70%);
+    mix-blend-mode: screen;
+    pointer-events: none;
+    animation: orb-pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes orb-pulse {
+    0%, 100% { opacity: 0.25; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.15); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #sidebar .brand-mark::after { animation: none; opacity: 0.6; }
   }
   #sidebar .brand-name {
     font-size: 14px;
