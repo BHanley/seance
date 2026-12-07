@@ -70,7 +70,7 @@ second windows) is this model leaking.
 
 *as built: scrape off raw PTY output (ANSI-stripped, chunk-split safe, cap 8,
 persisted across restart + upgrade), watcher seam = state-dir `pr_watch.json`
-mtime-polled at 2s with the host's `gh` poller supplying verdicts, attention
+mtime-polled at 2s with vita's `gh` poller supplying verdicts, attention
 mapping as designed below, header chip + popover in **both** GUIs, plus
 `seance ctl pr-link add|clear` for manual seeding. See CHANGELOG 0.13.0,
 docs/DAEMON.md, docs/CONTROL.md, docs/WEB.md.*
@@ -78,7 +78,7 @@ docs/DAEMON.md, docs/CONTROL.md, docs/WEB.md.*
 - daemon scrapes PR URLs from pane output automatically (`gh pr create`
   prints one; we see every byte) → per-workspace link list (handles
   backend+frontend / ios+android multi-PR naturally).
-- a watcher (config-seam like quicklaunch; the host supplies the gh poller) maps
+- a watcher (config-seam like quicklaunch; vita supplies the gh poller) maps
   link states onto the existing attention machinery: changes-requested /
   CI-fail / new-comment → `needs`, approved+green → `done`. a parked
   workspace resurfaces exactly like an agent asking for help — because the

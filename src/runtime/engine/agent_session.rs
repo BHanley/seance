@@ -414,10 +414,10 @@ mod tests {
 
     #[test]
     fn grok_cwd_is_percent_encoded() {
-        let p = grok_transcript("/home/user/work/project", "x");
+        let p = grok_transcript("/home/zack/work/vita", "x");
         assert!(
             p.to_string_lossy()
-                .ends_with("sessions/%2Fhome%2Fuser%2Fwork%2Fproject/x/chat_history.jsonl"),
+                .ends_with("sessions/%2Fhome%2Fzack%2Fwork%2Fvita/x/chat_history.jsonl"),
             "{}",
             p.display()
         );
