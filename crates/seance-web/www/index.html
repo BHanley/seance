@@ -276,7 +276,7 @@
           if (!t || !t.closest) return;
           if (t.closest('.ws-banish')) return; // destructive — don't also dismiss
           if (t.closest('input, textarea')) return; // inline rename
-          if (t.closest('.ws-row, .ql-chip, .foot-summon')) setNav(false);
+          if (t.closest('.ws-row, .ql-chip, .foot-summon, .empty-card')) setNav(false);
         }, true); // capture: ql-chip's wasm handler stops propagation
 
         // ── circle menu ───────────────────────────────────────────────────
