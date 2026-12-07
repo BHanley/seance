@@ -137,6 +137,7 @@ the keyboard). Point `--command` at whatever agent CLI you use.
 - **Control plane** — `seance ctl` so any pane (or external script) can spawn, send, wait, harvest
 - **Orchestrator A+** — `--agent` profiles, evidence-bound `wait --status done`, `send --file`, task envelopes, `harvest`, event-driven wait, boot-clear
 - **Human-in-the-loop** — `ask`, `propose`, seize/release/drive
+- **Phone a pane (CLI)** — `ctl phone` opens a telegram topic and seeds a **stage card** (workspace, roster, ctl how-to). No participant claim — you drive panes with normal `seance ctl` on this host. Optional needs-human one-liners post to the topic when linked.
 - **Browser thin client** — `seance web` serves a wasm/WebGL2 client with native-parity chrome over a token-authed websocket
 - **Session replay** — always-on 48h DVR; prompt-chapter player, trim/publish editor, shareable static bundles
 - **Daemon architecture** — upgrade binary without killing the circle (concurrent-upgrade gate)
@@ -179,6 +180,7 @@ seance ctl send w --file /tmp/task.md        # busy: queued; idle: in, old task 
 seance ctl send w --file /tmp/task.md --now  # cancel w's open task, replace it
 seance ctl wait w --status done --timeout 600 --cat
 seance ctl harvest w1 w2 w3 --timeout 900
+seance ctl phone w               # telegram topic + stage card (no claim)
 ```
 
 `seance -h` and `seance help` also show the command reference.

@@ -608,11 +608,11 @@ mod tests {
         let snap = grid_of(
             50,
             &[
-                "  v2 is live at https://reports.example.com",
+                "  v2 is live at https://vita-reports.ham.xyz",
                 "  /s/675a4e6f8887. There are no more",
             ],
         );
-        let want = Some("https://reports.example.com/s/675a4e6f8887");
+        let want = Some("https://vita-reports.ham.xyz/s/675a4e6f8887");
         assert_eq!(url_at_cell(&snap, 0, 20).as_deref(), want);
         assert_eq!(url_at_cell(&snap, 1, 4).as_deref(), want);
 
