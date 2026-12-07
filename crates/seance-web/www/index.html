@@ -199,9 +199,10 @@
             { mod: 'ctrl', label: 'ctrl' },
             { paste: 1, label: 'paste' },
             { k: 'Enter', label: '⏎' },
+            { k: 'Enter', shift: 1, label: '⇧⏎' },
             { k: 'Escape', label: '■ stop', keep: 1, cls: 'stop' },
           ],
-          [{ k: 'Enter', shift: 1, label: '⇧⏎' }, { nav: 1, label: '☰' }, { pad: 1 }],
+          [{ nav: 1, label: '☰' }, { tray: 1, label: '⚡' }, { pad: 1 }],
         ];
 
         var mods = { ctrl: false, alt: false, shift: false };
@@ -712,6 +713,7 @@
           var b = mk('button', null, 'm-acc-key' + (spec.cls ? ' ' + spec.cls : ''), spec.label || spec.k);
           b.type = 'button';
           if (spec.mod) b.setAttribute('data-mod', spec.mod);
+          if (spec.tray) boltBtn = b;
           // pointerdown, not click: the catcher must never lose focus, or iOS
           // dismisses the keyboard and the bar drops with it.
           b.addEventListener('pointerdown', function (e) {
@@ -729,6 +731,10 @@
             }
             if (spec.paste) {
               pasteLine();
+              return;
+            }
+            if (spec.tray) {
+              setTray(macTray.hidden);
               return;
             }
             if (spec.keep || flushLine()) sendKey(spec.k, spec.ctrl, spec.alt, spec.shift);
@@ -827,6 +833,304 @@
         });
         body.appendChild(acc);
 
+        // ── macro tray ────────────────────────────────────────────────────
+        // The ⚡ key opens a grid of saved one-tap sends above the bar. Every
+        // tile is editable (hold it), the starters included; the whole list
+        // lives in localStorage on this phone. A macro either types text
+        // (optionally followed by ⏎) or sends one key with modifiers.
+        var MAC_KEY = 'seance.macros';
+        var STARTERS = [
+          { id: 's1', label: '^C', hint: 'interrupt', k: 'c', ctrl: 1 },
+          { id: 's2', label: '^R', hint: 'search history', k: 'r', ctrl: 1 },
+          { id: 's3', label: '/compact', hint: 'shrink context', text: '/compact', enter: 1 },
+          { id: 's4', label: '1', hint: 'answer 1', k: '1' },
+        ];
+        function loadMacros() {
+          try {
+            var a = JSON.parse(localStorage.getItem(MAC_KEY));
+            if (Array.isArray(a))
+              return a.filter(function (m) {
+                return m && typeof m.label === 'string' && (typeof m.text === 'string' || typeof m.k === 'string');
+              });
+          } catch (e) {}
+          return STARTERS.slice();
+        }
+        var macros = loadMacros();
+        function saveMacros() {
+          try {
+            localStorage.setItem(MAC_KEY, JSON.stringify(macros));
+          } catch (e) {
+            toast('could not save macros');
+          }
+        }
+        function macHint(m) {
+          if (m.hint) return m.hint;
+          if (typeof m.text === 'string') return m.text;
+          return (m.ctrl ? 'ctrl+' : '') + (m.alt ? 'alt+' : '') + (m.shift ? 'shift+' : '') + m.k;
+        }
+        function runMacro(m) {
+          if (!flushLine()) return;
+          if (typeof m.text === 'string') {
+            if (!window.seanceMobile || !window.seanceMobile.text(m.text, !!m.enter)) toast('no pane focused — tap a terminal first');
+            clearMods();
+          } else sendKey(m.k, m.ctrl, m.alt, m.shift);
+        }
+
+        var boltBtn = null;
+        var macTray = mk('div', 'm-mac-tray');
+        macTray.hidden = true;
+        acc.appendChild(macTray);
+        function setTray(on) {
+          macTray.hidden = !on;
+          if (boltBtn) boltBtn.classList.toggle('on', on);
+          if (on) renderTray();
+        }
+        function macTile(label, hint, cls) {
+          var t = mk('button', null, 'm-acc-key m-mac-tile' + (cls ? ' ' + cls : ''));
+          t.type = 'button';
+          t.appendChild(mk('span', null, null, label));
+          if (hint) t.appendChild(mk('small', null, null, hint));
+          t.addEventListener('contextmenu', function (e) {
+            e.preventDefault();
+          });
+          return t;
+        }
+        // A tap sends the macro and closes the tray; holding opens its editor.
+        function tileGesture(t, onTap, onHold) {
+          var timer = null,
+            held = false;
+          t.addEventListener('pointerdown', function (e) {
+            e.preventDefault(); // keep the typing line focused so the keyboard stays up
+            e.stopPropagation();
+            held = false;
+            timer = setTimeout(function () {
+              held = true;
+              onHold();
+            }, 500);
+          });
+          t.addEventListener('pointerup', function () {
+            clearTimeout(timer);
+            if (!held) onTap();
+          });
+          ['pointercancel', 'pointerleave'].forEach(function (ev) {
+            t.addEventListener(ev, function () {
+              clearTimeout(timer);
+            });
+          });
+        }
+        function renderTray() {
+          macTray.textContent = '';
+          var head = mk('div', null, 'm-mac-head');
+          head.appendChild(mk('span', null, null, 'macros'));
+          head.appendChild(mk('span', null, null, 'hold a tile to edit'));
+          var grid = mk('div', null, 'm-mac-grid');
+          macros.forEach(function (m, i) {
+            var t = macTile(m.label, macHint(m));
+            tileGesture(
+              t,
+              function () {
+                setTray(false);
+                runMacro(m);
+              },
+              function () {
+                openMacSheet(i);
+              }
+            );
+            grid.appendChild(t);
+          });
+          var add = macTile('+', '', 'add');
+          tileGesture(
+            add,
+            function () {
+              openMacSheet(-1);
+            },
+            function () {}
+          );
+          grid.appendChild(add);
+          macTray.appendChild(head);
+          macTray.appendChild(grid);
+        }
+
+        // The add and edit sheet, in the link sheet's look.
+        var macSheet = mk('div', 'm-mac-sheet');
+        macSheet.hidden = true;
+        var macCard = mk('div', null, 'm-mac-card');
+        var macDraftKind = 'text',
+          macEdit = -1,
+          macSheetOpen = false;
+        var macMods = { ctrl: 0, alt: 0, shift: 0 };
+        function put(p) {
+          [].slice.call(arguments, 1).forEach(function (c) {
+            p.appendChild(c);
+          });
+          return p;
+        }
+        function fld(ph) {
+          var i = mk('input', null, 'm-mac-fld');
+          i.type = 'text';
+          i.placeholder = ph;
+          i.setAttribute('autocomplete', 'off');
+          i.setAttribute('autocapitalize', 'none');
+          i.setAttribute('autocorrect', 'off');
+          i.setAttribute('spellcheck', 'false');
+          i.addEventListener('input', macPaint);
+          return i;
+        }
+        function btn(text, cls, fn) {
+          var b = mk('button', null, cls, text);
+          b.type = 'button';
+          b.addEventListener('click', function (e) {
+            e.preventDefault();
+            fn();
+          });
+          return b;
+        }
+        var macTitle = mk('div', null, 'm-mac-title');
+        function lab(t) {
+          return mk('div', null, 'm-mac-head', t);
+        }
+        var fLabel = fld('Label');
+        var fText = fld('Text to type');
+        var fKey = fld('Key, like l or Enter');
+        var enterBox = mk('input');
+        enterBox.type = 'checkbox';
+        enterBox.addEventListener('change', macPaint);
+        var segText = btn('Types text', 'm-mac-seg', function () {
+          macDraftKind = 'text';
+          macPaint();
+        });
+        var segKeys = btn('Sends keys', 'm-mac-seg', function () {
+          macDraftKind = 'keys';
+          macPaint();
+        });
+        var textBox = put(mk('div', null, 'm-mac-box'), lab('Text to type'), fText, put(mk('label', null, 'm-mac-tg'), mk('span', null, null, 'Press ⏎ after typing'), enterBox));
+        var modBtns = ['ctrl', 'alt', 'shift'].map(function (n) {
+          var b = btn(n, 'm-mac-mod', function () {
+            macMods[n] = macMods[n] ? 0 : 1;
+            macPaint();
+          });
+          b._n = n;
+          return b;
+        });
+        var keysBox = put(mk('div', null, 'm-mac-box'), lab('Key combo'), put.apply(null, [mk('div', null, 'm-mac-keys')].concat(modBtns, [fKey])));
+        var macPrev = mk('span', null, 'm-acc-key m-mac-prev');
+        var macSave = btn('Save', 'm-sheet-btn primary', saveMac);
+        var macDel = btn('Delete', 'm-sheet-btn', function () {
+          macros.splice(macEdit, 1);
+          saveMacros();
+          closeMacSheet();
+        });
+        var macReset = btn('Reset to starters', 'm-mac-reset', function () {
+          STARTERS.forEach(function (s, i) {
+            var j = -1;
+            macros.forEach(function (m, n) {
+              if (m.id === s.id) j = n;
+            });
+            if (j < 0) macros.splice(i, 0, s);
+            else macros[j] = s;
+          });
+          saveMacros();
+          closeMacSheet();
+        });
+        put(
+          macCard,
+          macTitle,
+          lab('Label'),
+          fLabel,
+          lab('What it does'),
+          put(mk('div', null, 'm-mac-segs'), segText, segKeys),
+          textBox,
+          keysBox,
+          put(mk('div', null, 'm-mac-prevrow'), mk('span', null, null, 'Preview'), macPrev),
+          put(mk('div', null, 'm-mac-bar'), macDel, btn('Cancel', 'm-sheet-btn', closeMacSheet), macSave),
+          macReset
+        );
+        macSheet.appendChild(macCard);
+        body.appendChild(macSheet);
+        macSheet.addEventListener('click', function (e) {
+          if (e.target === macSheet) closeMacSheet();
+        });
+
+        // Named keys the encoder knows (input.rs map_key_name), matched ignoring case.
+        var KEY_NAMES = 'Enter Backspace Tab Escape ArrowUp ArrowDown ArrowLeft ArrowRight Home End PageUp PageDown Delete Insert F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12'.split(' ');
+        var KEY_ALIAS = { esc: 'Escape', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', return: 'Enter', del: 'Delete' };
+        function keyName(k) {
+          if (k.length === 1) return k.toLowerCase();
+          var l = k.toLowerCase();
+          if (KEY_ALIAS[l]) return KEY_ALIAS[l];
+          for (var i = 0; i < KEY_NAMES.length; i++) if (KEY_NAMES[i].toLowerCase() === l) return KEY_NAMES[i];
+          return null;
+        }
+        // The macro the sheet describes right now, or null while it is empty or not a key.
+        function macDraft() {
+          var m = {};
+          if (macDraftKind === 'text') {
+            if (!fText.value) return null;
+            m.text = fText.value;
+            if (enterBox.checked) m.enter = 1;
+          } else {
+            var k = keyName(fKey.value.trim());
+            if (!k) return null;
+            m.k = k;
+            for (var n in macMods) if (macMods[n]) m[n] = 1;
+          }
+          m.label = fLabel.value.trim() || macHint(m);
+          return m;
+        }
+        function macPaint() {
+          var d = macDraft();
+          segText.classList.toggle('on', macDraftKind === 'text');
+          segKeys.classList.toggle('on', macDraftKind === 'keys');
+          textBox.hidden = macDraftKind !== 'text';
+          keysBox.hidden = macDraftKind !== 'keys';
+          modBtns.forEach(function (b) {
+            b.classList.toggle('on', !!macMods[b._n]);
+          });
+          macPrev.textContent = d ? d.label : '';
+          macSave.disabled = !d;
+          macDel.hidden = macEdit < 0;
+        }
+        function openMacSheet(i) {
+          var m = macros[i] || {};
+          macEdit = i;
+          macDraftKind = typeof m.k === 'string' ? 'keys' : 'text';
+          fLabel.value = m.label || '';
+          fText.value = m.text || '';
+          enterBox.checked = !!m.enter;
+          fKey.value = m.k || '';
+          macMods.ctrl = m.ctrl ? 1 : 0;
+          macMods.alt = m.alt ? 1 : 0;
+          macMods.shift = m.shift ? 1 : 0;
+          macTitle.textContent = i < 0 ? 'New Macro' : 'Edit Macro';
+          macSheetOpen = true;
+          macSheet.hidden = false;
+          macPaint();
+          // Take focus from the typing line, or the keyboard types into it.
+          fLabel.focus();
+        }
+        function closeMacSheet() {
+          macSheetOpen = false;
+          macSheet.hidden = true;
+          renderTray();
+          if (kbOpen()) catcher.focus();
+        }
+        // An edit keeps the starter's id, and its hint while what it sends is unchanged.
+        function saveMac() {
+          var d = macDraft();
+          if (!d) return;
+          var old = macros[macEdit];
+          function sig(m) {
+            return [m.text, m.enter, m.k, m.ctrl, m.alt, m.shift].join('|');
+          }
+          if (old) {
+            if (old.id) d.id = old.id;
+            if (old.hint && sig(old) === sig(d)) d.hint = old.hint;
+            macros[macEdit] = d;
+          } else macros.push(d);
+          saveMacros();
+          closeMacSheet();
+        }
+
         function kbOpen() {
           return body.classList.contains('m-kb-open');
         }
@@ -839,6 +1143,7 @@
         }
         function closeKb() {
           catcher.blur();
+          setTray(false);
           acc.hidden = true;
           body.classList.remove('m-kb-open');
           kbBtn.classList.remove('on');
@@ -991,7 +1296,7 @@
           if (kbOpen()) setTimeout(function () {
             // A tap on a pane refocuses the catcher on its click.
             if (Date.now() - kbAfterClick < 600) return;
-            if (document.activeElement !== catcher && kbOpen()) closeKb();
+            if (document.activeElement !== catcher && kbOpen() && !macSheetOpen) closeKb();
           }, 60);
         });
 
@@ -1009,9 +1314,9 @@
           if (kbOpen()) {
             // Keyboard height, measured — not guessed at from a device table.
             var kb = Math.max(0, Math.round(window.innerHeight - h - (vv ? vv.offsetTop : 0)));
-            acc.style.bottom = kb + 'px';
+            acc.style.bottom = macSheet.style.bottom = kb + 'px';
           } else {
-            acc.style.bottom = '';
+            acc.style.bottom = macSheet.style.bottom = '';
           }
         }
         if (vv) {
