@@ -1411,6 +1411,7 @@ impl Actions for AppActions {
             let here = st.current_space();
             st.rail_space = Some(here);
             st.set_selected_workspace(Some(ws));
+            st.last_spawned = None;
             drop(st);
             self.0.need_rebuild.set(true);
             return;

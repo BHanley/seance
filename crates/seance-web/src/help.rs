@@ -220,6 +220,7 @@ const PHONE_CARD_HTML: &str = r##"<div id="grimoire-card">
 
 <h1>Typing</h1>
 <ul>
+<li>Tap ⌨ to open the typing line and key bar.</li>
 <li>Type in the line. ⏎ sends it. ⇧⏎ starts a new line without sending.</li>
 <li>The key bar has esc, tab, ctrl (tap it, then a key) and paste.</li>
 <li>■ stop sends esc and keeps what you typed.</li>
