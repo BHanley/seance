@@ -36,6 +36,7 @@ pub(crate) mod chat;
 mod chrome;
 mod dock;
 pub(crate) use afk_ui::AFK_ON;
+mod file_drop;
 mod findbar;
 #[cfg(test)]
 pub(crate) use findbar::find_bar_el;
@@ -327,6 +328,7 @@ pub struct SeanceApp {
     pane_ports: std::collections::HashMap<String, Vec<seance_core::ports::ListenPort>>,
     /// Open port chip menu: (pane, port).
     port_menu: Option<(String, u16)>,
+    drop_hover: Option<file_drop::DropHover>,
     /// Claude panes that finished while the human wasn't looking at them:
     /// a ✓ on their sidebar row until the pane is next focused.
     done_unseen: std::collections::HashSet<String>,
@@ -422,6 +424,8 @@ pub struct SeanceApp {
     /// held until a successful attach clears it. Without this a refusal is
     /// indistinguishable from an idle window: same empty rail, same silence.
     daemon_error: Option<String>,
+    /// An error toast for the next frame, from code that has no window.
+    pending_toast: Option<String>,
     render_probe: RenderProbe,
     /// The rail and the main column draw as their own cached views, so a
     /// tick that only moves the rail leaves the rest of the window alone.
@@ -630,6 +634,7 @@ impl SeanceApp {
             busy_since: std::collections::HashMap::new(),
             pane_ports: std::collections::HashMap::new(),
             port_menu: None,
+            drop_hover: None,
             done_unseen: std::collections::HashSet::new(),
             snoozes: alerts::Snoozes(views::saved_snoozes()),
             crew_done: std::collections::HashMap::new(),
@@ -671,6 +676,7 @@ impl SeanceApp {
             new_circle: Default::default(),
             remote_cache,
             daemon_error: None,
+            pending_toast: None,
             render_probe: RenderProbe::default(),
             rail: cx.new(|c| panels::RailView::new(&app_handle, c)),
             main_col: cx.new(|c| panels::MainView::new(&app_handle, c)),
@@ -1522,19 +1528,48 @@ impl SeanceApp {
             } => self.on_pane_alert(&pane, &kind, &title, &body, duration_ms, exit_code),
             GuiEvent::OpenTarget { target } => {
                 // A dev server on the other machine: bring its port here first.
-                if let Some(port) = seance_core::ports::localhost_port(&target) {
-                    cx.background_executor()
-                        .spawn(async move {
-                            crate::forward_port_from_host(port);
-                            crate::sysopen::open_routed(&target);
-                        })
-                        .detach();
+                // Only a port a pane serves: anything else on that loopback (a
+                // database, an ssh tunnel) stays there.
+                let served = seance_core::ports::localhost_port(&target)
+                    .filter(|p| self.pane_ports.values().flatten().any(|q| q.port == *p));
+                if let Some(port) = served {
+                    cx.spawn(async move |this, cx| {
+                        let opened = cx
+                            .background_executor()
+                            .spawn(async move {
+                                crate::forward_port_from_host(port)?;
+                                crate::sysopen::open_routed(&target);
+                                Ok::<(), String>(())
+                            })
+                            .await;
+                        if let (Err(e), Some(this)) = (opened, this.upgrade()) {
+                            this.update(cx, |app: &mut SeanceApp, cx| {
+                                app.pending_toast = Some(format!("Not opened: {e}"));
+                                cx.notify();
+                            });
+                        }
+                    })
+                    .detach();
                 } else {
                     crate::sysopen::open_routed(&target);
                 }
             }
             GuiEvent::PanePorts { pane, ports } => {
-                self.pane_ports.insert(pane, ports);
+                let gone: Vec<u16> = self
+                    .pane_ports
+                    .insert(pane, ports)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|p| p.port)
+                    .filter(|p| !self.pane_ports.values().flatten().any(|q| q.port == *p))
+                    .collect();
+                if !gone.is_empty() {
+                    cx.background_executor()
+                        .spawn(
+                            async move { gone.into_iter().for_each(crate::close_port_from_host) },
+                        )
+                        .detach();
+                }
                 cx.notify();
             }
             GuiEvent::SharedClip { text } => {
@@ -3273,6 +3308,9 @@ impl SeanceApp {
 
 impl Render for SeanceApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(msg) = self.pending_toast.take() {
+            window.push_notification(gpui_component::notification::Notification::error(msg), cx);
+        }
         let theme_bg = cx.theme().background;
         let _ = theme_bg;
 

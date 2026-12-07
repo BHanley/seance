@@ -174,9 +174,24 @@ impl Engine {
                 "open: this machine isn't on Tailscale, so the phone can't reach it".into(),
             );
         };
+        self.want_phone(port)?;
         let url = seance_core::ports::phone_url(&dns, port);
         self.phone_note(pane, &format!("Open :{port} on your phone: {url}"));
         Ok(url)
+    }
+
+    /// Put a pane's port on the tailnet for the phone, until its server
+    /// stops. Only a port a pane is serving: anything else on loopback (an
+    /// ssh tunnel, a database) trusts localhost and stays off the tailnet.
+    pub(super) fn want_phone(&mut self, port: u16) -> Result<(), String> {
+        if !self.pane_ports.values().flatten().any(|p| p.port == port) {
+            return Err(format!("open: no pane is serving :{port}"));
+        }
+        self.phone_ports.insert(port);
+        if let Some(poke) = &self.port_poke {
+            let _ = poke.send(());
+        }
+        Ok(())
     }
 
     /// Text the circle's thread from this pane's pad (a 📱 note, which
@@ -192,13 +207,14 @@ impl Engine {
     }
 
     /// The poller's latest reading: broadcast what changed, and post one
-    /// `serve:` line per port that just started. Returns (started, stopped)
-    /// ports so the caller opens and closes the phone forwards.
+    /// `serve:` line per port that just started. Returns the ports that should
+    /// have a phone forward now (the ones picked for the phone that are still
+    /// served); the caller reconciles its forwards to them.
     pub fn ingest_ports(
         &mut self,
         mut now: std::collections::BTreeMap<String, Vec<seance_core::ports::ListenPort>>,
         machine: &str,
-    ) -> (Vec<u16>, Vec<u16>) {
+    ) -> std::collections::BTreeSet<u16> {
         for lp in now.values_mut().flatten() {
             lp.machine = machine.to_string();
             lp.link = self
@@ -232,16 +248,10 @@ impl Engine {
             let line = seance_core::ports::serve_line(&name, machine, lp, &lp.link);
             self.phone_note(pane, &line);
         }
-        let live: HashSet<u16> = self.pane_ports.values().flatten().map(|p| p.port).collect();
-        let mut up: Vec<u16> = started.iter().map(|(_, p)| p.port).collect();
-        let mut down: Vec<u16> = stopped
-            .iter()
-            .map(|(_, p)| p.port)
-            .filter(|p| !live.contains(p))
-            .collect();
-        up.dedup();
-        down.dedup();
-        (up, down)
+        let live: std::collections::BTreeSet<u16> =
+            self.pane_ports.values().flatten().map(|p| p.port).collect();
+        self.phone_ports.retain(|p| live.contains(p));
+        self.phone_ports.clone()
     }
 
     /// Test-only: this window's subscription set, ordered like the wire.

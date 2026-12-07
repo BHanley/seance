@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use gpui::{
-    div, ease_in_out, prelude::*, px, Animation, AnimationExt as _, Context, Entity, Render,
-    SharedString, Window,
+    div, ease_in_out, prelude::*, px, Animation, AnimationExt as _, Context, Entity, ExternalPaths,
+    Render, SharedString, Window,
 };
 use gpui_component::{
     input::{Input, InputState},
@@ -452,6 +452,8 @@ pub(super) fn render_pane(
     torch: Option<(crate::torch::Torch, u64)>,
     // Ports this pane serves, and which one's menu is open.
     ports: (Vec<seance_core::ports::ListenPort>, Option<u16>),
+    // Files from Finder being dragged over this pane.
+    drop: Option<super::file_drop::DropHover>,
     cx: &Context<SeanceApp>,
 ) -> impl IntoElement {
     let (task_count, tasks_open) = match lead_tasks {
@@ -571,6 +573,7 @@ pub(super) fn render_pane(
 
     div()
         .id(SharedString::from(format!("pane-{slug}")))
+        .relative()
         .flex_1()
         .min_h_0()
         // Allow shrinking below content min-size (default flex min is
@@ -622,6 +625,20 @@ pub(super) fn render_pane(
             move |this, drag: &DraggedPane, _, cx| {
                 this.move_pane_to_spot(&drag.slug, &slug, cx);
             }
+        }))
+        // Files from Finder: copied to the pane's machine, paths typed.
+        .on_drag_move::<ExternalPaths>(cx.listener({
+            let slug = slug.clone();
+            move |this, ev: &gpui::DragMoveEvent<ExternalPaths>, _, cx| {
+                let inside = ev.bounds.contains(&ev.event.position);
+                let at = inside.then(|| ev.event.position - ev.bounds.origin);
+                let paths = ev.drag(cx).paths().to_vec();
+                this.drag_files_over(&slug, paths, at, cx);
+            }
+        }))
+        .on_drop(cx.listener({
+            let slug = slug.clone();
+            move |this, paths: &ExternalPaths, _, cx| this.drop_files(&slug, paths, cx)
         }))
         .child(
             // Pane title strip; drag it onto another pane to move this one.
@@ -1040,6 +1057,7 @@ pub(super) fn render_pane(
         )
         .children(super::findbar::pane_find_bar(pane, cx))
         .child(body)
+        .children(drop.map(|h| super::file_drop::overlay(&h, &crate::daemon_machine())))
 }
 
 pub(super) fn drawer_close_bar(title: &'static str, cx: &Context<SeanceApp>) -> impl IntoElement {
