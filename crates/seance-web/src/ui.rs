@@ -1360,7 +1360,12 @@ impl Chrome {
         let activity = text_el(&doc, "button", "foot-btn", "≋")?;
         activity.set_attribute("title", "activity feed — who did what, live")?;
         let help = text_el(&doc, "button", "foot-btn foot-help", "?")?;
-        help.set_attribute("title", "open the grimoire — full guide to seance")?;
+        if phone_layout() {
+            help.set_attribute("title", "Orb guide")?;
+            help.set_attribute("aria-label", "Orb guide")?;
+        } else {
+            help.set_attribute("title", "open the grimoire — full guide to seance")?;
+        }
 
         footer.append_child(&summon)?;
         footer.append_child(&activity)?;
