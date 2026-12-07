@@ -1,6 +1,6 @@
 {
-  "name": "seance",
-  "short_name": "seance",
+  "name": "Orb",
+  "short_name": "Orb",
   "description": "a circle of agents, one shared room",
   "start_url": "./",
   "scope": "./",
