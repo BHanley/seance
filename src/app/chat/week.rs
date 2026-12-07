@@ -626,7 +626,7 @@ pub(super) fn render_hand_menu(
                 .pb_1()
                 .text_xs()
                 .text_color(SeancePalette::text_faint())
-                .child("Sends the item, its note and links to that circle's lead."),
+                .child("Sends the item, its note and links. Done when that circle finishes."),
         );
     let close = on.clone();
     deferred(
