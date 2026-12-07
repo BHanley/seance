@@ -208,3 +208,16 @@ mod tests {
         assert!(!is_gui_cmdline("seance --remote host web"));
     }
 }
+
+/// This machine's short name ("Mac", "XPS"), as panes and menus say it.
+pub fn this_machine() -> String {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let host = std::process::Command::new("hostname")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        seance_core::ports::machine_label(std::env::consts::OS, &host)
+    })
+    .clone()
+}

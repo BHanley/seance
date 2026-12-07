@@ -221,6 +221,7 @@ impl SeanceApp {
                         self.circle_dancing(&pane.workspace, false),
                         self.lead_tasks_arg(pane),
                         self.pane_torch_frame(pane, cx),
+                        self.ports_arg(&pane.slug),
                         cx,
                     )),
             )
@@ -340,6 +341,7 @@ impl SeanceApp {
                             self.circle_dancing(&left.workspace, false),
                             self.lead_tasks_arg(left),
                             self.pane_torch_frame(left, cx),
+                            self.ports_arg(&left.slug),
                             cx,
                         )),
                 )
@@ -383,6 +385,7 @@ impl SeanceApp {
                             self.circle_dancing(&right.workspace, false),
                             self.lead_tasks_arg(right),
                             self.pane_torch_frame(right, cx),
+                            self.ports_arg(&right.slug),
                             cx,
                         )),
                 )
@@ -480,6 +483,7 @@ impl SeanceApp {
                             self.circle_dancing(&pane.workspace, false),
                             self.lead_tasks_arg(pane),
                             self.pane_torch_frame(pane, cx),
+                            self.ports_arg(&pane.slug),
                             cx,
                         )),
                 );

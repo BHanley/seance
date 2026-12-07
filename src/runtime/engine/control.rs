@@ -1496,7 +1496,16 @@ impl Engine {
             {
                 err(format!("open: {target} isn't on this machine"))
             }
-            Open { target, .. } => match self.open_on_viewer(&target) {
+            Open {
+                target,
+                on: Some(on),
+                from: Some(from),
+                ..
+            } if on == "phone" => {
+                self.phone_note(&from, &format!("Open on your phone: {target}"));
+                ok(json!({ "phone": target }))
+            }
+            Open { target, on, .. } => match self.open_on_viewer(&target, on.as_deref()) {
                 Ok(window) => ok(json!({ "window": window, "target": target })),
                 Err(e) => err(e),
             },

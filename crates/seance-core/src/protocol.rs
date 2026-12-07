@@ -19,6 +19,10 @@ pub struct Hello {
     /// exempt: upgrades cross versions by design.
     #[serde(default)]
     pub build: Option<String>,
+    /// The client machine's short name ("Mac", "XPS"; [`crate::ports::machine_label`]),
+    /// so `seance open --on mac` can pick the window on that machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
 }
 
 /// The hello line a same-version client sends (role = "ctl" or "gui").
@@ -188,6 +192,13 @@ pub struct SearchHit {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum GuiRequest {
+    /// The port chip's menu: open a pane's port on a machine ("mac", "xps")
+    /// or send its link to the phone ("phone").
+    OpenPort {
+        pane: String,
+        port: u16,
+        on: String,
+    },
     /// Full attach: daemon replies with State then streams grids.
     ///
     /// `subscriptions` seeds this connection's subscription set (workspaces it
@@ -650,6 +661,12 @@ pub enum GuiEvent {
         pane: String,
         text: String,
     },
+    /// A pane started or stopped listening on a port; `ports` is the whole
+    /// current list.
+    PanePorts {
+        pane: String,
+        ports: Vec<crate::ports::ListenPort>,
+    },
     /// `seance open`: this is the window the human is watching, so open it here.
     /// A URL or an absolute file path (the native app opens it with the system
     /// opener; the web app shows it to the phone).
@@ -766,6 +783,10 @@ pub struct PaneInfo {
     pub exited: bool,
     #[serde(default)]
     pub exit_code: Option<i32>,
+    /// Ports this pane's processes are listening on (dev servers); kept
+    /// fresh by [`GuiEvent::PanePorts`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<crate::ports::ListenPort>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

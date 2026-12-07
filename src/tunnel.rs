@@ -32,6 +32,9 @@ pub struct Tunnel {
     pub local_sock: PathBuf,
     child: Arc<Mutex<Option<Child>>>,
     stop: Arc<AtomicBool>,
+    /// Port preview: one supervised `ssh -L port:127.0.0.1:port` per dev
+    /// server opened from this window, so localhost links reach the host.
+    ports: Mutex<std::collections::HashMap<u16, Arc<Mutex<Option<Child>>>>>,
 }
 
 impl Tunnel {
@@ -74,16 +77,55 @@ impl Tunnel {
             local_sock,
             child,
             stop,
+            ports: Mutex::new(Default::default()),
         })
+    }
+
+    /// Forward 127.0.0.1:`port` here to the same port on the host, kept up by
+    /// the same supervisor as the socket (respawned if ssh drops). Once per
+    /// port; waits briefly so a link opened right after can connect.
+    pub fn forward_port(&self, port: u16) -> Result<()> {
+        let mut ports = self
+            .ports
+            .lock()
+            .map_err(|_| anyhow!("port forwards poisoned"))?;
+        if ports.contains_key(&port) {
+            return Ok(());
+        }
+        let spec = format!("127.0.0.1:{port}");
+        let local = PathBuf::from(&spec);
+        let child = Arc::new(Mutex::new(Some(spawn_forward(&self.host, &local, &spec)?)));
+        supervise(
+            self.host.clone(),
+            local,
+            spec,
+            Arc::clone(&child),
+            Arc::clone(&self.stop),
+        );
+        ports.insert(port, child);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && std::net::TcpStream::connect(("127.0.0.1", port)).is_err()
+        {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
     }
 
     /// Stop supervising and kill the ssh child.
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Ok(mut guard) = self.child.lock() {
-            if let Some(mut c) = guard.take() {
-                let _ = c.kill();
-                let _ = c.wait();
+        let ports = self
+            .ports
+            .lock()
+            .map(|mut p| std::mem::take(&mut *p))
+            .unwrap_or_default();
+        for child in std::iter::once(&self.child).chain(ports.values()) {
+            if let Ok(mut guard) = child.lock() {
+                if let Some(mut c) = guard.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
             }
         }
         let _ = std::fs::remove_file(&self.local_sock);

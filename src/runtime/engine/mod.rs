@@ -165,6 +165,10 @@ pub struct Engine {
     /// party that sees EVERY title (grid frames go to subscribers only), so it
     /// owns this and broadcasts the flips (`GuiEvent::PaneBusy`).
     pane_busy: HashSet<String>,
+    /// Listening ports per pane (`daemon/portwatch.rs`), and this machine's
+    /// MagicDNS name for the phone link.
+    pub(crate) pane_ports: HashMap<String, Vec<seance_core::ports::ListenPort>>,
+    pub(crate) tailnet_dns: Option<String>,
     /// pane slug → when it last went busy or idle (unix ms): auto-sleep's
     /// clock, since output never stops on a Claude pane.
     pub(super) pane_busy_at: HashMap<String, u64>,
@@ -238,6 +242,8 @@ impl Engine {
             grid_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
             pane_busy: HashSet::new(),
+            pane_ports: HashMap::new(),
+            tailnet_dns: None,
             pane_busy_at: HashMap::new(),
             started_ms: helpers::now_ms(),
             pane_woke_at: HashMap::new(),
@@ -317,6 +323,8 @@ impl Engine {
             grid_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
             pane_busy: HashSet::new(),
+            pane_ports: HashMap::new(),
+            tailnet_dns: None,
             pane_busy_at: HashMap::new(),
             started_ms: helpers::now_ms(),
             pane_woke_at: HashMap::new(),
@@ -471,6 +479,8 @@ impl Engine {
             grid_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
             pane_busy: HashSet::new(),
+            pane_ports: HashMap::new(),
+            tailnet_dns: None,
             pane_busy_at: HashMap::new(),
             started_ms: helpers::now_ms(),
             pane_woke_at: HashMap::new(),

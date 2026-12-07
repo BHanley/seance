@@ -46,6 +46,7 @@ mod new_circle;
 mod pads;
 mod palette;
 mod panels;
+mod port_menu;
 mod quicklaunch;
 mod redraw;
 #[cfg(test)]
@@ -315,6 +316,10 @@ pub struct SeanceApp {
     busy_panes: std::collections::HashSet<String>,
     /// When each busy pane went busy, for the "done" alert on its falling edge.
     busy_since: std::collections::HashMap<String, std::time::Instant>,
+    /// Ports each pane is serving (the title strip's port chip).
+    pane_ports: std::collections::HashMap<String, Vec<seance_core::ports::ListenPort>>,
+    /// Open port chip menu: (pane, port).
+    port_menu: Option<(String, u16)>,
     /// Claude panes that finished while the human wasn't looking at them:
     /// a ✓ on their sidebar row until the pane is next focused.
     done_unseen: std::collections::HashSet<String>,
@@ -603,6 +608,8 @@ impl SeanceApp {
             resize_settle: std::collections::HashMap::new(),
             busy_panes: std::collections::HashSet::new(),
             busy_since: std::collections::HashMap::new(),
+            pane_ports: std::collections::HashMap::new(),
+            port_menu: None,
             done_unseen: std::collections::HashSet::new(),
             snoozes: alerts::Snoozes(views::saved_snoozes()),
             crew_done: std::collections::HashMap::new(),
@@ -1486,7 +1493,23 @@ impl SeanceApp {
                 duration_ms,
                 exit_code,
             } => self.on_pane_alert(&pane, &kind, &title, &body, duration_ms, exit_code),
-            GuiEvent::OpenTarget { target } => crate::sysopen::open_routed(&target),
+            GuiEvent::OpenTarget { target } => {
+                // A dev server on the other machine: bring its port here first.
+                if let Some(port) = seance_core::ports::localhost_port(&target) {
+                    cx.background_executor()
+                        .spawn(async move {
+                            crate::forward_port_from_host(port);
+                            crate::sysopen::open_routed(&target);
+                        })
+                        .detach();
+                } else {
+                    crate::sysopen::open_routed(&target);
+                }
+            }
+            GuiEvent::PanePorts { pane, ports } => {
+                self.pane_ports.insert(pane, ports);
+                cx.notify();
+            }
             GuiEvent::SharedClip { text } => {
                 let _ = crate::clipboard::copy_text_to_clipboard(&text, cx);
             }
@@ -2010,7 +2033,7 @@ impl SeanceApp {
                 cx.stop_propagation();
                 return;
             }
-            if self.close_host_menu(cx) {
+            if self.close_host_menu(cx) || self.close_port_menu(cx) {
                 cx.stop_propagation();
                 return;
             }
@@ -2274,6 +2297,8 @@ impl SeanceApp {
     }
 
     fn ensure_remote_pane_cx(&mut self, info: &PaneInfo, cx: &mut Context<Self>) {
+        self.pane_ports
+            .insert(info.slug.clone(), info.ports.clone());
         if self.panes.iter().any(|p| p.slug == info.slug) {
             if let Some(p) = self.panes.iter_mut().find(|p| p.slug == info.slug) {
                 p.name = info.name.clone();
@@ -3579,6 +3604,7 @@ impl Render for SeanceApp {
             // Below the (deferred) menu dropdown, above everything else — the
             // click-away catcher for an open host menu.
             .children(self.render_host_menu_scrim(window, cx))
+            .children(self.render_port_menu(window, cx))
             .children(self.render_palette(cx))
             .children(self.render_quicklaunch_editor(cx))
             .children(self.render_undo(cx))

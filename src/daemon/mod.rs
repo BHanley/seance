@@ -15,6 +15,7 @@ pub mod agentsessions;
 pub mod authwatch;
 pub mod fsbridge;
 pub mod modewatch;
+mod portwatch;
 pub mod sleepsweep;
 
 use crate::control::{self, ControlRequest, ControlResponse};
@@ -165,6 +166,8 @@ fn run_daemon_inner(args: Vec<String>) -> Result<()> {
 
     // Host circle modes (AFK) the host owns: poll its state_cmd.
     modewatch::start_mode_poller(Arc::clone(&engine));
+    // Port preview: dev servers in panes, and their tailnet forward.
+    portwatch::start_port_watch(Arc::clone(&engine));
     // Idle Claude panes stop holding RAM (terminal.conf `seance-auto-sleep-idle`).
     sleepsweep::start_sleep_sweeper(Arc::clone(&engine));
     // Mac hub: spot a signed-out Claude on this Mac.
@@ -286,7 +289,7 @@ fn handle_connection(stream: UnixStream, engine: SharedEngine) -> Result<()> {
     }
     match hello.role.as_str() {
         "ctl" => serve_ctl(reader, writer, engine),
-        "gui" => serve_gui(reader, writer, engine),
+        "gui" => serve_gui(reader, writer, engine, hello.host),
         "handoff" => {
             // Only accepted when we're the old daemon exporting state.
             serve_handoff_export(writer, engine)
@@ -459,6 +462,7 @@ fn serve_gui(
     mut reader: BufReader<UnixStream>,
     writer: UnixStream,
     engine: SharedEngine,
+    host: Option<String>,
 ) -> Result<()> {
     let writer = Arc::new(Mutex::new(writer));
     // Coalescing queue, not an unbounded channel: a blocked socket write must
@@ -469,7 +473,9 @@ fn serve_gui(
     // Register for broadcasts — one connection = one window.
     let window_id = {
         let mut eng = engine.lock().unwrap();
-        eng.register_gui(Arc::clone(&out))
+        let id = eng.register_gui(Arc::clone(&out));
+        eng.set_window_host(&id, host);
+        id
     };
 
     // Fresh window gets the latest host widgets without waiting a poll tick.

@@ -60,6 +60,9 @@ pub(super) struct GuiConn {
     /// process-wide tick. `seance open` lands on the highest one. Comes from
     /// the daemon's own connection, never from anything the network claims.
     active_tick: u64,
+    /// The machine this window runs on ("Mac", "XPS"), from its hello; None
+    /// for the web client, which `--on mac|xps` never picks.
+    host: Option<String>,
 }
 
 static ACTIVITY_TICK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -96,6 +99,7 @@ impl Engine {
             // Only Input and SetFocus count as activity; a window that just
             // (re)connected must not outrank the one being used.
             active_tick: 0,
+            host: None,
         });
         id
     }
@@ -106,15 +110,50 @@ impl Engine {
         }
     }
 
-    /// `seance open`: push the target to the window being watched. Returns its id.
-    pub(super) fn open_on_viewer(&mut self, target: &str) -> Result<String, String> {
+    /// Each live pane's child pid → its slug (asleep panes have none).
+    pub fn pane_roots(&self) -> std::collections::HashMap<u32, String> {
+        self.panes
+            .iter()
+            .filter_map(|p| Some((p.session.as_ref()?.child_pid()?, p.slug.clone())))
+            .collect()
+    }
+
+    pub fn set_window_host(&mut self, window_id: &str, host: Option<String>) {
+        if let Some(c) = self.gui_conns.iter_mut().find(|c| c.id == window_id) {
+            c.host = host;
+        }
+    }
+
+    /// `seance open`: push the target to the window being watched, or with
+    /// `on` to the newest window on that machine. Returns its id.
+    pub(super) fn open_on_viewer(
+        &mut self,
+        target: &str,
+        on: Option<&str>,
+    ) -> Result<String, String> {
         let windows: Vec<(&str, u64)> = self
             .gui_conns
             .iter()
+            .filter(|c| {
+                on.is_none_or(|m| c.host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(m)))
+            })
             .map(|c| (c.id.as_str(), c.active_tick))
             .collect();
         let Some(id) = seance_core::openroute::pick_viewer(&windows).map(str::to_string) else {
-            return Err("open: no Seance window or phone is connected".into());
+            return Err(match on {
+                Some(m) => format!(
+                    "open: no Seance window is open on the {}",
+                    seance_core::ports::machine_label(
+                        if m.eq_ignore_ascii_case("mac") {
+                            "macos"
+                        } else {
+                            ""
+                        },
+                        m
+                    )
+                ),
+                None => "open: no Seance window or phone is connected".into(),
+            });
         };
         self.send_to(
             &id,
@@ -123,6 +162,86 @@ impl Engine {
             },
         );
         Ok(id)
+    }
+
+    /// A pane's port, opened on a machine's window or sent to the phone.
+    pub(super) fn open_port(&mut self, pane: &str, port: u16, on: &str) -> Result<String, String> {
+        if on != "phone" {
+            return self.open_on_viewer(&format!("http://localhost:{port}/"), Some(on));
+        }
+        let Some(dns) = self.tailnet_dns.clone() else {
+            return Err(
+                "open: this machine isn't on Tailscale, so the phone can't reach it".into(),
+            );
+        };
+        let url = seance_core::ports::phone_url(&dns, port);
+        self.phone_note(pane, &format!("Open :{port} on your phone: {url}"));
+        Ok(url)
+    }
+
+    /// Text the circle's thread from this pane's pad (a 📱 note, which
+    /// Invoke posts with a notification).
+    pub(super) fn phone_note(&mut self, pane: &str, text: &str) {
+        let _ = self.handle_control(crate::control::ControlRequest::Note {
+            pane: Some(pane.to_string()),
+            text: format!("📱\n{text}"),
+            append: true,
+            scope: None,
+            from: None,
+        });
+    }
+
+    /// The poller's latest reading: broadcast what changed, and post one
+    /// `serve:` line per port that just started. Returns (started, stopped)
+    /// ports so the caller opens and closes the phone forwards.
+    pub fn ingest_ports(
+        &mut self,
+        mut now: std::collections::BTreeMap<String, Vec<seance_core::ports::ListenPort>>,
+        machine: &str,
+    ) -> (Vec<u16>, Vec<u16>) {
+        for lp in now.values_mut().flatten() {
+            lp.machine = machine.to_string();
+            lp.link = self
+                .tailnet_dns
+                .as_deref()
+                .map(|d| seance_core::ports::phone_url(d, lp.port))
+                .unwrap_or_default();
+        }
+        let (started, stopped) = seance_core::ports::diff(&self.pane_ports, &now);
+        let changed: HashSet<&String> = started
+            .iter()
+            .map(|(p, _)| p)
+            .chain(stopped.iter().map(|(p, _)| p))
+            .collect();
+        for pane in changed {
+            self.broadcast(GuiEvent::PanePorts {
+                pane: pane.clone(),
+                ports: now.get(pane).cloned().unwrap_or_default(),
+            });
+        }
+        self.pane_ports = now.into_iter().collect();
+        for (pane, lp) in &started {
+            let Some(name) = self
+                .panes
+                .iter()
+                .find(|p| &p.slug == pane)
+                .map(|p| p.name.clone())
+            else {
+                continue;
+            };
+            let line = seance_core::ports::serve_line(&name, machine, lp, &lp.link);
+            self.phone_note(pane, &line);
+        }
+        let live: HashSet<u16> = self.pane_ports.values().flatten().map(|p| p.port).collect();
+        let mut up: Vec<u16> = started.iter().map(|(_, p)| p.port).collect();
+        let mut down: Vec<u16> = stopped
+            .iter()
+            .map(|(_, p)| p.port)
+            .filter(|p| !live.contains(p))
+            .collect();
+        up.dedup();
+        down.dedup();
+        (up, down)
     }
 
     /// Test-only: this window's subscription set, ordered like the wire.
@@ -1238,6 +1357,7 @@ impl Engine {
                     drive_mode: Some(w.drive_mode),
                     exited: w.exited,
                     exit_code: w.exit_code,
+                    ports: self.pane_ports.get(&p.slug).cloned().unwrap_or_default(),
                 }
             })
             .collect()
@@ -1834,6 +1954,13 @@ impl Engine {
                 self.forget_workspace(&workspace);
                 self.persist();
                 self.push_state_to_all();
+                None
+            }
+            GuiRequest::OpenPort { pane, port, on } => {
+                self.touch_window(window_id);
+                if let Err(e) = self.open_port(&pane, port, &on) {
+                    eprintln!("[seance] {e}");
+                }
                 None
             }
             GuiRequest::SetFocus { pane, workspace } => {

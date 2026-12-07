@@ -510,6 +510,19 @@ fn set_app_menu(cx: &mut gpui::App) {
 /// and any diagnostics can reach it; set exactly once per process.
 static ACTIVE_TUNNEL: std::sync::OnceLock<tunnel::Tunnel> = std::sync::OnceLock::new();
 
+/// Port preview: a localhost link from a daemon on another machine needs that
+/// port forwarded here first. No tunnel (local daemon): nothing to do.
+pub fn forward_port_from_host(port: u16) {
+    if let Some(t) = ACTIVE_TUNNEL.get() {
+        if let Err(e) = t.forward_port(port) {
+            eprintln!(
+                "[seance] port preview: forwarding :{port} from {}: {e}",
+                t.host
+            );
+        }
+    }
+}
+
 /// Point every in-process client (gui socket, shelled `seance ctl`) at the
 /// forwarded socket, then stash the tunnel for the process lifetime.
 fn adopt_tunnel(t: tunnel::Tunnel) {
