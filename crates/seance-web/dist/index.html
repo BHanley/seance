@@ -714,8 +714,8 @@
           b.type = 'button';
           if (spec.mod) b.setAttribute('data-mod', spec.mod);
           if (spec.tray) boltBtn = b;
-          // pointerdown, not click: the catcher must never lose focus, or iOS
-          // dismisses the keyboard and the bar drops with it.
+          // pointerdown, not click: a tap must not move focus, or iOS would
+          // dismiss a keyboard that is up.
           b.addEventListener('pointerdown', function (e) {
             e.preventDefault();
             e.stopPropagation();
@@ -735,6 +735,8 @@
             }
             if (spec.tray) {
               setTray(macTray.hidden);
+              // Opening the tray lowers the keyboard; the bar stays up.
+              if (!macTray.hidden) catcher.blur();
               return;
             }
             if (spec.keep || flushLine()) sendKey(spec.k, spec.ctrl, spec.alt, spec.shift);
@@ -900,7 +902,7 @@
           var timer = null,
             held = false;
           t.addEventListener('pointerdown', function (e) {
-            e.preventDefault(); // keep the typing line focused so the keyboard stays up
+            e.preventDefault(); // a tap must not move focus
             e.stopPropagation();
             held = false;
             timer = setTimeout(function () {
@@ -957,6 +959,7 @@
         var macCard = mk('div', null, 'm-mac-card');
         var macDraftKind = 'text',
           macEdit = -1,
+          macRefocus = false,
           macSheetOpen = false;
         var macMods = { ctrl: 0, alt: 0, shift: 0 };
         function put(p) {
@@ -1105,6 +1108,7 @@
           macSheetOpen = true;
           macSheet.hidden = false;
           macPaint();
+          macRefocus = document.activeElement === catcher;
           // Take focus from the typing line, or the keyboard types into it.
           fLabel.focus();
         }
@@ -1112,7 +1116,8 @@
           macSheetOpen = false;
           macSheet.hidden = true;
           renderTray();
-          if (kbOpen()) catcher.focus();
+          if (kbOpen() && macRefocus) catcher.focus();
+          else if (macSheet.contains(document.activeElement)) document.activeElement.blur();
         }
         // An edit keeps the starter's id, and its hint while what it sends is unchanged.
         function saveMac() {
@@ -1296,7 +1301,7 @@
           if (kbOpen()) setTimeout(function () {
             // A tap on a pane refocuses the catcher on its click.
             if (Date.now() - kbAfterClick < 600) return;
-            if (document.activeElement !== catcher && kbOpen() && !macSheetOpen) closeKb();
+            if (document.activeElement !== catcher && kbOpen() && !macSheetOpen && macTray.hidden) closeKb();
           }, 60);
         });
 
