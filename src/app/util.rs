@@ -1,6 +1,5 @@
 //! Small free helpers and drag-payload types for the SeanceApp view:
-//! grid decode, tooltips, selection/DnD hygiene, status colors, time, and the
-//! best-effort telegram status bridge.
+//! grid decode, tooltips, selection/DnD hygiene, status colors and time.
 
 use gpui::{div, prelude::*, Context, Render, Window};
 use gpui_component::{GlobalState, WindowExt as _};
@@ -208,51 +207,6 @@ pub(super) fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Single-quote a string for `sh -c` embedding.
-fn sh_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
-
-/// If `~/.local/share/seance/scratch/<slug>.telegram.json` exists on the
-/// DAEMON machine, post status to that topic via vita — bind read and vita
-/// call both run daemon-side over the fs bridge (agents + sidecars live
-/// there). Best-effort, fire-and-forget on a plain thread: never blocks the
-/// GUI, all failures are silently dropped.
-pub(super) fn telegram_status_bridge(
-    client: std::sync::Arc<crate::gui_client::GuiClient>,
-    slug: &str,
-    state: &str,
-    note: Option<&str>,
-) {
-    let path = super::SeanceApp::phone_bind_path(slug);
-    let text = match note {
-        Some(n) if !n.is_empty() => format!("seance `{slug}` → *{state}*: {n}"),
-        _ => format!("seance `{slug}` → *{state}*"),
-    };
-    std::thread::spawn(move || {
-        let Ok((bytes, _)) = client.fs_read_string(&path) else {
-            return;
-        };
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(&bytes) else {
-            return;
-        };
-        let Some(topic_id) = v.get("topic_id").and_then(|t| t.as_str()) else {
-            return;
-        };
-        let input = serde_json::json!({"topic_id": topic_id, "text": text});
-        let args = format!(
-            "capabilities call vita.telegram.send --input {}",
-            sh_quote(&input.to_string())
-        );
-        // Prefer ~/work/vita/run on the daemon box; fall back to a PATH vita.
-        let cmd = format!(
-            "if [ -x \"$HOME/work/vita/run\" ]; then cd \"$HOME/work/vita\" && ./run {args}; \
-             else vita {args}; fi >/dev/null 2>&1"
-        );
-        let _ = client.shell(&cmd);
-    });
-}
-
 /// True when the chrome-chord modifier is down: ctrl anywhere, plus cmd on
 /// macOS. `mac` is `cfg!(target_os = "macos")` at the call site so both arms
 /// stay testable from one machine.
@@ -411,14 +365,6 @@ mod tests {
         assert!(!same_color(idle, unknown));
         // blocked/risky share danger by design.
         assert!(same_color(blocked, risky));
-    }
-
-    #[test]
-    fn sh_quote_escapes_single_quotes() {
-        assert_eq!(sh_quote("plain"), "'plain'");
-        assert_eq!(sh_quote("a'b"), r"'a'\''b'");
-        // JSON payloads (double quotes) ride through untouched inside 's.
-        assert_eq!(sh_quote(r#"{"k":"v"}"#), r#"'{"k":"v"}'"#);
     }
 
     #[test]

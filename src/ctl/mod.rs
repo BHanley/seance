@@ -8,8 +8,8 @@ mod comms;
 mod deliver;
 mod identity;
 mod parse;
-mod phone;
 mod print;
+mod prompts;
 mod remote;
 mod wait;
 
@@ -21,8 +21,8 @@ use crate::control::{socket_path, ControlRequest, ControlResponse};
 
 use agentops::{parse_roster_filter, run_roster};
 use parse::*;
-use phone::*;
 use print::*;
+use prompts::*;
 use wait::*;
 
 const SKILL_TEXT: &str = r#"## Working in seance (human + agent shared space)
@@ -206,7 +206,6 @@ viewer vs process. Roster `kind` is `file` vs `terminal`.
 - `roster`/`stage` · `brief` · `human` · `wait` · `watch` · `doctor`
 - `propose` (ghost cmd) · `ask` · `seize`/`release`/`drive`
 - `whoami` · `caps` · `policy` · `grant`/`revoke`
-- `phone` / `telegram-topic` — open vita telegram topic + seed stage card (no participant claim)
 - `prompts [q]` — precanned prompt library
 
 Exit: 0 ok · 1 failed · 2 not reachable · 3 sent but unconfirmed (rolled back) · 4 pane busy, nothing sent. Scope: `$SEANCE_WORKSPACE`; `--all` only if asked.
@@ -528,11 +527,6 @@ fn run_local(args: Vec<String>) -> i32 {
                 args.push("--cat".into());
             }
             return run_wait(args, scope, from, json_out);
-        }
-        // seance ↔ vita seam: open a telegram topic for a pane (zero telegram
-        // protocol inside seance — shells out to vita capabilities).
-        "phone" | "telegram-topic" | "tg" => {
-            return run_phone(sub_args, scope, from, json_out);
         }
         "prompts" => {
             return run_prompts(sub_args, json_out);

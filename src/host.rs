@@ -1,7 +1,7 @@
-//! Optional host-bridge surfaces (vita-adjacent surfaces without linking vita).
+//! Optional host-bridge surfaces (host-owned surfaces without linking the host).
 //!
-//! Config: `~/.config/seance/host.json` (auto-seeded with claude accounts if
-//! the default vita adapter script exists). Poll commands emit JSON on stdout;
+//! Config: `~/.config/seance/host.json` (never auto-seeded; no file, no
+//! surfaces). Poll commands emit JSON on stdout;
 //! seance only renders + shells `select` templates. Fail closed: hide strip.
 //!
 //! Two shapes share that config and that JSON schema:
@@ -17,7 +17,7 @@
 //!   beyond running the two commands.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::Instant;
 
@@ -161,8 +161,8 @@ pub struct HostConfig {
 /// first pane; circles in a `top` mode get their own band at the top.
 ///
 /// With `state_cmd` set, the HOST is the truth about who is in the mode — a
-/// pane can enter or leave it in ways seance never sees (vita's AFK: phone-
-/// started sessions, TTL expiry, "release" in telegram). seance then polls
+/// pane can enter or leave it in ways seance never sees (the host's AFK: phone-
+/// started sessions, TTL expiry, "release" in the host app). seance then polls
 /// the command and shows what it says; its own prompt only holds the badge
 /// until the next poll agrees, or for [`MODE_PENDING_MS`] at most.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -444,42 +444,11 @@ fn host_config_path() -> PathBuf {
     PathBuf::from(shellexpand::tilde("~/.config/seance/host.json").into_owned())
 }
 
-fn default_adapter_path() -> PathBuf {
-    PathBuf::from(shellexpand::tilde("~/work/vita/scripts/seance_host_accounts.py").into_owned())
-}
-
-fn default_config_json(adapter: &Path) -> String {
-    let a = adapter.display();
-    format!(
-        r#"{{
-  "sidebar": [
-    {{
-      "id": "claude-accounts",
-      "title": "claude",
-      "poll_secs": 20,
-      "poll_cmd": "python3 {a} list",
-      "select_cmd": "python3 {a} select {{id}}"
-    }}
-  ]
-}}
-"#
-    )
-}
-
-/// Load host.json; seed default claude adapter if missing and script exists.
+/// Load host.json. No file means the feature is off (nothing is seeded).
 pub fn load_host_config() -> Vec<HostSidebarConfig> {
     let path = host_config_path();
-    let adapter = default_adapter_path();
-
     if !path.exists() {
-        if adapter.is_file() {
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let _ = std::fs::write(&path, default_config_json(&adapter));
-        } else {
-            return Vec::new();
-        }
+        return Vec::new();
     }
 
     let raw = match std::fs::read_to_string(&path) {
@@ -606,7 +575,7 @@ mod tests {
         assert!(parse_menus(raw).unwrap().is_empty());
     }
 
-    /// vita's `onthego list` shape: rows keyed by pane AND circle, ON only
+    /// the host's `onthego list` shape: rows keyed by pane AND circle, ON only
     /// where the configured field is true. Junk is an error, not "nobody".
     #[test]
     fn mode_state_reads_rows_by_field_and_refuses_junk() {

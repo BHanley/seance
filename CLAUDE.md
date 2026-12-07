@@ -119,7 +119,7 @@ src/runtime/outqueue.rs per-connection send queue; grid frames COALESCE (one
                        Encoding happens at drain, not at push
 src/daemon/fsbridge.rs daemon side of the fs bridge + host widget poller
 src/daemon/modewatch.rs host circle-mode poller (host.json `circle_modes[].state_cmd`;
-                       the host, e.g. vita's AFK, owns who is in the mode)
+                       the host, e.g. the host's AFK, owns who is in the mode)
 src/remote_term*.rs    daemon-backed terminal model + GPUI view
 src/term_shared.rs     TerminalEvent/Ghost/keystroke_bytes shared by remote path
 ```
@@ -236,8 +236,7 @@ disk, or a file pane; a shell vetoes its circle. Slept panes keep identity + a
 frozen last frame (`<state-dir>/frozen/<slug>.scg`) and stay slept across
 restart/upgrade. `send` (and GUI keystrokes) auto-wake; scrolling doesn't.
 Auto-sleep at 12h idle (`daemon/sleepsweep.rs`).
-`ctl phone` opens a vita telegram topic and **seeds a stage card** — **no**
-`register_participant` claim. Full protocol: `docs/CONTROL.md`.
+Full protocol: `docs/CONTROL.md`.
 
 ### Multi-agent collab test
 

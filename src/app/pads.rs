@@ -38,10 +38,6 @@ impl SeanceApp {
         (pad, task_id, task_json)
     }
 
-    pub(super) fn phone_bind_path(slug: &str) -> String {
-        Self::scratch_path(slug, "telegram.json")
-    }
-
     pub(super) fn render_pad_drawer(&self, slug: &str, cx: &Context<Self>) -> impl IntoElement {
         // Include tick so GPUI re-renders when pad_refresh_tick advances.
         let _tick = self.pad_refresh_tick;

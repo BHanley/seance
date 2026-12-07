@@ -5,12 +5,12 @@
 //! and written over the fs bridge, off the UI thread) — a JSON array:
 //! ```json
 //! [
-//!   {"name": "vita", "cwd": "~/work/vita", "command": "claude"},
+//!   {"name": "project", "cwd": "~/work/project", "command": "claude"},
 //!   {"name": "scratch", "cwd": "~"}
 //! ]
 //! ```
 //! `command` omitted/empty = plain shell in `cwd`. Every launch opens a
-//! FRESH workspace named after the entry (uniquified: vita, vita-2, …) with
+//! FRESH workspace named after the entry (uniquified: project, project-2, …) with
 //! a single pane — no rename prompt — and it arrives **pinned**: pressing a
 //! launch button is a statement that this is what you're doing now, so the
 //! circle sits at the top of the rail until you unpin it (the host-menu
@@ -625,12 +625,12 @@ mod tests {
     fn parse_full_entry() {
         // Legacy "workspace" key must still parse (ignored since 0.9.20).
         let v = parse_quicklaunch(
-            r#"[{"name":"vita","cwd":"~/work/vita","command":"claude","workspace":"vita"}]"#,
+            r#"[{"name":"project","cwd":"~/work/project","command":"claude","workspace":"project"}]"#,
         )
         .unwrap();
         assert_eq!(v.len(), 1);
-        assert_eq!(v[0].name, "vita");
-        assert_eq!(v[0].cwd.as_deref(), Some("~/work/vita"));
+        assert_eq!(v[0].name, "project");
+        assert_eq!(v[0].cwd.as_deref(), Some("~/work/project"));
         assert_eq!(v[0].command.as_deref(), Some("claude"));
     }
 
@@ -757,8 +757,8 @@ mod tests {
     fn serialize_roundtrip_preserves_known_fields() {
         let entries = vec![
             QuickLaunchEntry {
-                name: "vita".into(),
-                cwd: Some("~/work/vita".into()),
+                name: "project".into(),
+                cwd: Some("~/work/project".into()),
                 command: Some("claude".into()),
             },
             entry("scratch"),

@@ -94,8 +94,7 @@ impl ScratchpadStore {
         path
     }
 
-    /// Move `<slug>.md` and its sidecars (`.taskid`, `.task.json`,
-    /// `.telegram.json`, …) to `archive/<key>.*` so a later pane given the same
+    /// Move `<slug>.md` and its sidecars (`.taskid`, `.task.json`, …) to `archive/<key>.*` so a later pane given the same
     /// slug starts clean. Returns how many files moved.
     pub fn archive(&self, slug: &str, key: &str) -> usize {
         let stem = format!("{}.", sanitize_slug(slug));
