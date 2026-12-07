@@ -324,16 +324,12 @@ impl TermRenderer {
     }
 
     pub fn grid_for(&self, css_w: f64, css_h: f64) -> (u16, u16) {
-        let (cw, ch) = (
+        crate::phone::fit_grid(
+            css_w,
+            css_h,
             self.metrics.cell_w_css as f64,
             self.metrics.cell_h_css as f64,
-        );
-        if cw <= 0.0 || ch <= 0.0 {
-            return (1, 1);
-        }
-        let cols = (css_w / cw).floor().clamp(1.0, u16::MAX as f64) as u16;
-        let rows = (css_h / ch).floor().clamp(1.0, u16::MAX as f64) as u16;
-        (cols, rows)
+        )
     }
 
     pub fn render(&mut self, snap: &GridSnapshot, opts: &RenderOpts) -> f64 {

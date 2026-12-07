@@ -803,6 +803,49 @@ impl Engine {
             .min()
     }
 
+    /// At most one preview line every 2s per pane. Always read on a timer,
+    /// never inline: the screen settles a moment after the wakeup, and the
+    /// last change of a burst must still land.
+    fn push_line_throttled(&mut self, slug: &str) {
+        const EVERY: Duration = Duration::from_secs(2);
+        const SETTLE: Duration = Duration::from_millis(250);
+        if !self.line_flush_pending.insert(slug.to_string()) {
+            return;
+        }
+        let since = self
+            .line_pushed_at
+            .get(slug)
+            .map(|t| t.elapsed())
+            .unwrap_or(EVERY);
+        let wait = EVERY.saturating_sub(since).max(SETTLE);
+        let tx = self.event_tx.clone();
+        let s = slug.to_string();
+        thread::spawn(move || {
+            thread::sleep(wait);
+            let _ = tx.send(SessionEvent::FlushLine { slug: s });
+        });
+    }
+
+    fn push_line_now(&mut self, slug: &str) {
+        // A flush that lands after the pane closed leaves nothing behind.
+        let Some(text) = self.session_mut(slug).map(|s| s.live_screen_text()) else {
+            return;
+        };
+        self.line_pushed_at.insert(slug.to_string(), Instant::now());
+        let line = seance_core::prompt::preview_line(&text.lines().collect::<Vec<_>>());
+        if self.pane_lines.get(slug) == line.as_ref() {
+            return;
+        }
+        match &line {
+            Some(l) => self.pane_lines.insert(slug.to_string(), l.clone()),
+            None => self.pane_lines.remove(slug),
+        };
+        self.broadcast(GuiEvent::PaneLine {
+            pane: slug.to_string(),
+            line,
+        });
+    }
+
     fn push_grid_throttled(&mut self, slug: &str) {
         let Some(min_interval) = self.grid_interval_for(slug) else {
             self.grid_flush_pending.remove(slug);
@@ -1005,6 +1048,7 @@ impl Engine {
                 let slug_r = slug.clone();
                 self.push_grid_throttled(slug);
                 self.record_grid_tap(&slug_r, false);
+                self.push_line_throttled(&slug_r);
             }
             SessionEvent::FlushGrid { slug } => {
                 // Force-send the coalesced frame (timer already waited).
@@ -1035,6 +1079,11 @@ impl Engine {
                         });
                     }
                 }
+            }
+            SessionEvent::FlushLine { slug } => {
+                let slug = slug.clone();
+                self.line_flush_pending.remove(&slug);
+                self.push_line_now(&slug);
             }
             SessionEvent::Bell { slug } => {
                 self.broadcast(GuiEvent::PaneAlert {
@@ -1368,6 +1417,7 @@ impl Engine {
                     exited: w.exited,
                     exit_code: w.exit_code,
                     ports: self.pane_ports.get(&p.slug).cloned().unwrap_or_default(),
+                    last_line: self.pane_lines.get(&p.slug).cloned(),
                 }
             })
             .collect()
@@ -1698,6 +1748,17 @@ impl Engine {
                 } else {
                     None
                 }
+            }
+            GuiRequest::JumpToPrompt { pane } => {
+                let jumped = self
+                    .session_mut(&pane)
+                    .is_some_and(|s| s.jump_to_last_prompt());
+                if !jumped {
+                    return Some(GuiEvent::Error {
+                        message: "no earlier prompt".into(),
+                    });
+                }
+                self.snapshot_pane(&pane).map(|s| Self::grid_event(s, None))
             }
             GuiRequest::ScrollBottom { pane } => {
                 if let Some(s) = self.session_mut(&pane) {

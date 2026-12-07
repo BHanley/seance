@@ -358,6 +358,9 @@ impl Engine {
             self.pane_busy_at.remove(slug);
             self.pane_woke_at.remove(slug);
             self.wake_failed_at.remove(slug);
+            // A reused slug must not show this pane's preview line.
+            self.pane_lines.remove(slug);
+            self.line_pushed_at.remove(slug);
             if let Ok(m) = self.last_spinner.get_mut() {
                 m.remove(slug);
             }
