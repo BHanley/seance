@@ -229,9 +229,12 @@ pub enum GuiRequest {
         workspace: String,
     },
     /// This window copied `text` inside Seance: hand it to the daemon's other
-    /// windows so it can be pasted on whichever machine they are on.
+    /// windows so it can be pasted on whichever machine they are on. With
+    /// `png_b64` the copy is that image instead (`text` is then empty).
     ShareClip {
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        png_b64: Option<String>,
     },
     Input {
         pane: String,
@@ -735,9 +738,12 @@ pub enum GuiEvent {
     OpenTarget {
         target: String,
     },
-    /// Another window copied `text` inside Seance; put it on this machine's clipboard.
+    /// Another window copied `text` inside Seance; put it on this machine's
+    /// clipboard. With `png_b64` the copy is that image instead.
     SharedClip {
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        png_b64: Option<String>,
     },
     /// Causal attribution: who last wrote stdin to this pane's PTY.
     InputOrigin {

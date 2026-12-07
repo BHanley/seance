@@ -433,6 +433,31 @@ impl RemoteTerminalView {
         }));
     }
 
+    /// Share the clipboard's image with the other windows. Converting a big
+    /// TIFF takes a moment, so it runs off the UI thread.
+    fn share_image(&mut self, img: gpui::Image, window: &mut Window, cx: &mut Context<Self>) {
+        let png = cx
+            .background_executor()
+            .spawn(async move { crate::clipboard::shareable_png(img.format, &img.bytes) });
+        cx.spawn_in(window, async move |this: gpui::WeakEntity<Self>, cx| {
+            let png = png.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let note = match png {
+                    Ok(png) => {
+                        this.terminal.read(cx).share_image(&png);
+                        let mb = png.len() as f64 / (1024. * 1024.);
+                        Notification::success(format!("image shared · {mb:.1} MB"))
+                    }
+                    Err(e) => Notification::error(e),
+                };
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    window.push_notification(note, cx);
+                }));
+            });
+        })
+        .detach();
+    }
+
     fn expand_word(snap: &GridSnapshot, pos: CellPos) -> (CellPos, CellPos) {
         let cols = snap.cols as usize;
         let rows = snap.rows as usize;
@@ -613,7 +638,11 @@ impl RemoteTerminalView {
                     return;
                 }
                 "c" => {
-                    self.copy_selection(CopyBy::Chord, window, cx);
+                    match pressed_copy(self.selection_text(cx), || cx.read_from_clipboard()) {
+                        Pressed::Text(text) => self.copy_text(text, CopyBy::Chord, window, cx),
+                        Pressed::Image(img) => self.share_image(img, window, cx),
+                        Pressed::Nothing => {}
+                    }
                     cx.stop_propagation();
                     return;
                 }
@@ -1747,6 +1776,31 @@ fn packed_to_hsla(v: u32) -> Hsla {
     gpui::Rgba { r, g, b, a: 1. }.into()
 }
 
+/// What a pressed copy does: copy the selection; with none, share the image
+/// on the system clipboard (read only then).
+enum Pressed {
+    Text(String),
+    Image(gpui::Image),
+    Nothing,
+}
+
+fn pressed_copy(
+    selection: Option<String>,
+    clipboard: impl FnOnce() -> Option<gpui::ClipboardItem>,
+) -> Pressed {
+    if let Some(text) = selection {
+        return Pressed::Text(text);
+    }
+    clipboard()
+        .and_then(|item| {
+            item.entries().iter().find_map(|e| match e {
+                gpui::ClipboardEntry::Image(img) => Some(img.clone()),
+                _ => None,
+            })
+        })
+        .map_or(Pressed::Nothing, Pressed::Image)
+}
+
 /// What made a copy. Only a pressed copy is offered to the other windows;
 /// copy-on-select and a double-click copy stay on this machine.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1764,6 +1818,21 @@ impl CopyBy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pressed_copy_takes_the_selection_else_a_clipboard_image() {
+        let png = || gpui::Image::from_bytes(gpui::ImageFormat::Png, vec![1, 2]);
+        let image = || {
+            Some(gpui::ClipboardItem {
+                entries: vec![gpui::ClipboardEntry::Image(png())],
+            })
+        };
+        let text = || Some(gpui::ClipboardItem::new_string("hi".into()));
+        assert!(matches!(pressed_copy(Some("sel".into()), image), Pressed::Text(t) if t == "sel"));
+        assert!(matches!(pressed_copy(None, image), Pressed::Image(i) if i.bytes == [1, 2]));
+        assert!(matches!(pressed_copy(None, text), Pressed::Nothing));
+        assert!(matches!(pressed_copy(None, || None), Pressed::Nothing));
+    }
 
     #[test]
     fn only_a_pressed_copy_is_shared() {

@@ -292,6 +292,20 @@ impl RemoteTerminal {
             .client
             .send(crate::runtime::protocol::GuiRequest::ShareClip {
                 text: text.to_string(),
+                png_b64: None,
+            });
+    }
+
+    /// Offer an image copied on this machine (a PNG) to the other windows.
+    pub fn share_image(&self, png: &[u8]) {
+        let _ = self
+            .client
+            .send(crate::runtime::protocol::GuiRequest::ShareClip {
+                text: String::new(),
+                png_b64: Some(base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    png,
+                )),
             });
     }
 

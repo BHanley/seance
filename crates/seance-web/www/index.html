@@ -106,6 +106,44 @@
     </script>
 
     <script>
+      // ── shared image copies ──────────────────────────────────────────
+      // An image copied in another window (lib.rs, Applied::Clip) goes on this
+      // clipboard as a PNG. A browser writes only while the page has focus
+      // (Safari only inside a tap), so a refused write is kept and tried again
+      // on the next tap or key, before a paste. A newer copy (a copy chord here,
+      // or text shared from another window) drops it, so it can't land on top.
+      (function () {
+        var pending = null;
+        function write() {
+          if (!pending || !navigator.clipboard || !window.ClipboardItem) return;
+          var blob = pending;
+          navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(
+            function () { if (pending === blob) pending = null; },
+            function () {}
+          );
+        }
+        window.seanceClipImage = function (b64) {
+          var bin = atob(b64), bytes = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          pending = new Blob([bytes], { type: 'image/png' });
+          if (document.hasFocus()) write();
+        };
+        window.seanceClipCancel = function () { pending = null; };
+        ['touchend', 'mousedown', 'keydown'].forEach(function (t) {
+          document.addEventListener(t, function (e) {
+            // A chord's own modifier keydown comes first: it isn't "the next key".
+            if (e.type === 'keydown' && /^(Control|Meta|Shift|Alt)$/.test(e.key)) return;
+            if (e.type === 'keydown' && (e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')) {
+              pending = null;
+              return;
+            }
+            write();
+          }, true);
+        });
+      })();
+    </script>
+
+    <script>
       // ── phone chrome ───────────────────────────────────────────────────
       // Drawer, keyboard surface (system keyboard + accessory bar),
       // voice-to-prompt, swipe-between-circles.
