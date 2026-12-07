@@ -23,6 +23,15 @@ pub struct ListenPort {
 /// macOS at 49152): helpers' private ports, not something to preview.
 const EPHEMERAL: u16 = 32768;
 
+/// This machine's name: `SEANCE_MACHINE` when set (a host name like
+/// "devbox" says nothing to the person reading it), else [`machine_label`].
+pub fn machine_name(set: Option<&str>, os: &str, hostname: &str) -> String {
+    match set.map(str::trim) {
+        Some(name) if !name.is_empty() => name.to_string(),
+        _ => machine_label(os, hostname),
+    }
+}
+
 /// A machine's short name as panes and menus say it: "Mac" on macOS, else
 /// the first label of its host name in capitals ("xps.local" → "XPS").
 pub fn machine_label(os: &str, hostname: &str) -> String {
@@ -40,6 +49,23 @@ pub fn machine_label(os: &str, hostname: &str) -> String {
 /// (the forward is a bare TCP hop bound to the tailnet address).
 pub fn phone_url(dns: &str, port: u16) -> String {
     format!("http://{}:{port}/", dns.trim_end_matches('.'))
+}
+
+/// A loopback link as the phone reaches it: `http://localhost:5173/x` →
+/// `http://<magicdns>:5173/x`. None for anything not on loopback.
+pub fn phone_link(dns: &str, url: &str) -> Option<String> {
+    let rest = ["http://localhost:", "http://127.0.0.1:"]
+        .iter()
+        .find_map(|p| url.strip_prefix(p))?;
+    Some(format!("http://{}:{rest}", dns.trim_end_matches('.')))
+}
+
+/// The port of a `http://localhost:<port>/` or `http://127.0.0.1:<port>/` link.
+pub fn loopback_port(url: &str) -> Option<u16> {
+    let rest = ["http://localhost:", "http://127.0.0.1:"]
+        .iter()
+        .find_map(|p| url.strip_prefix(p))?;
+    rest.split(['/', '?', '#']).next()?.parse().ok()
 }
 
 /// The port of a `http://localhost:<port>/` link (what "Open on Mac" sends).
@@ -259,8 +285,22 @@ mod tests {
     fn machine_names_and_links() {
         assert_eq!(machine_label("macos", "Laptop.local"), "Mac");
         assert_eq!(machine_label("linux", "xps"), "XPS");
+        assert_eq!(machine_name(Some("XPS"), "linux", "devbox"), "XPS");
+        assert_eq!(machine_name(Some(" "), "linux", "devbox"), "DEVBOX");
+        assert_eq!(machine_name(None, "macos", "x"), "Mac");
         assert_eq!(localhost_port("http://localhost:5173/x"), Some(5173));
         assert_eq!(localhost_port("https://localhost:5173/"), None);
+        assert_eq!(loopback_port("http://127.0.0.1:8000?a"), Some(8000));
+        assert_eq!(loopback_port("http://localhost:5173/x"), Some(5173));
+        assert_eq!(
+            phone_link("xps.example.ts.net.", "http://localhost:5173/docs?a=1").as_deref(),
+            Some("http://xps.example.ts.net:5173/docs?a=1")
+        );
+        assert_eq!(
+            phone_link("x", "http://127.0.0.1:8000/").as_deref(),
+            Some("http://x:8000/")
+        );
+        assert_eq!(phone_link("x", "https://example.com/"), None);
         assert_eq!(
             phone_url("xps.example.ts.net.", 5173),
             "http://xps.example.ts.net:5173/"

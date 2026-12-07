@@ -645,14 +645,29 @@ static ACTIVE_TUNNEL: std::sync::OnceLock<tunnel::Tunnel> = std::sync::OnceLock:
 
 /// Port preview: a localhost link from a daemon on another machine needs that
 /// port forwarded here first. No tunnel (local daemon): nothing to do.
-pub fn forward_port_from_host(port: u16) {
+pub fn forward_port_from_host(port: u16) -> Result<(), String> {
+    match ACTIVE_TUNNEL.get() {
+        Some(t) => t.forward_port(port).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// The host's dev server stopped: drop its forward here.
+pub fn close_port_from_host(port: u16) {
     if let Some(t) = ACTIVE_TUNNEL.get() {
-        if let Err(e) = t.forward_port(port) {
-            eprintln!(
-                "[seance] port preview: forwarding :{port} from {}: {e}",
-                t.host
-            );
+        t.close_port(port);
+    }
+}
+
+/// The machine the daemon (and so every pane) runs on: the tunnel's host,
+/// else this one ("XPS", "Mac").
+pub fn daemon_machine() -> String {
+    match ACTIVE_TUNNEL.get() {
+        Some(t) => {
+            let host = t.host.rsplit('@').next().unwrap_or(&t.host);
+            seance_core::ports::machine_label("", host)
         }
+        None => crate::sysopen::this_machine(),
     }
 }
 

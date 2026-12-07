@@ -32,7 +32,7 @@ pub struct Tunnel {
     pub local_sock: PathBuf,
     child: Arc<Mutex<Option<Child>>>,
     stop: Arc<AtomicBool>,
-    /// Port preview: one supervised `ssh -L port:127.0.0.1:port` per dev
+    /// Port preview: one supervised `ssh -L 127.0.0.1:port:localhost:port` per dev
     /// server opened from this window, so localhost links reach the host.
     ports: Mutex<std::collections::HashMap<u16, Arc<Mutex<Option<Child>>>>>,
 }
@@ -81,35 +81,50 @@ impl Tunnel {
         })
     }
 
-    /// Forward 127.0.0.1:`port` here to the same port on the host, kept up by
-    /// the same supervisor as the socket (respawned if ssh drops). Once per
-    /// port; waits briefly so a link opened right after can connect.
+    /// Forward 127.0.0.1:`port` here to the same port on the host, once per
+    /// port, and wait briefly so a link opened right after can connect. Not
+    /// respawned: a forward that drops is made again on the next open. Refused
+    /// when this machine already serves that port, so the link can't land on
+    /// the wrong app.
     pub fn forward_port(&self, port: u16) -> Result<()> {
         let mut ports = self
             .ports
             .lock()
             .map_err(|_| anyhow!("port forwards poisoned"))?;
-        if ports.contains_key(&port) {
+        if ports.get(&port).is_some_and(|c| alive(c)) {
             return Ok(());
         }
-        let spec = format!("127.0.0.1:{port}");
-        let local = PathBuf::from(&spec);
+        ports.remove(&port);
+        if serving_here(port) {
+            bail!("port {port} is already in use on this machine");
+        }
+        let spec = format!("localhost:{port}");
+        let local = PathBuf::from(format!("127.0.0.1:{port}"));
         let child = Arc::new(Mutex::new(Some(spawn_forward(&self.host, &local, &spec)?)));
-        supervise(
-            self.host.clone(),
-            local,
-            spec,
-            Arc::clone(&child),
-            Arc::clone(&self.stop),
-        );
-        ports.insert(port, child);
         let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline
-            && std::net::TcpStream::connect(("127.0.0.1", port)).is_err()
-        {
+        while !serving_here(port) {
+            if !alive(&child) {
+                bail!("ssh couldn't forward port {port}");
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(100));
         }
+        ports.insert(port, child);
         Ok(())
+    }
+
+    /// The dev server on the host stopped: let its port go here too.
+    pub fn close_port(&self, port: u16) {
+        let Some(child) = self.ports.lock().ok().and_then(|mut p| p.remove(&port)) else {
+            return;
+        };
+        let taken = child.lock().ok().and_then(|mut g| g.take());
+        if let Some(mut c) = taken {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
     }
 
     /// Stop supervising and kill the ssh child.
@@ -209,6 +224,24 @@ fn ensure_remote_daemon(host: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn alive(child: &Mutex<Option<Child>>) -> bool {
+    child
+        .lock()
+        .is_ok_and(|mut g| g.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))))
+}
+
+/// Something on this machine answers on `port`, over either loopback.
+fn serving_here(port: u16) -> bool {
+    let t = Duration::from_millis(200);
+    let loopbacks: [std::net::IpAddr; 2] = [
+        std::net::Ipv4Addr::LOCALHOST.into(),
+        std::net::Ipv6Addr::LOCALHOST.into(),
+    ];
+    loopbacks
+        .iter()
+        .any(|ip| std::net::TcpStream::connect_timeout(&(*ip, port).into(), t).is_ok())
 }
 
 fn spawn_forward(host: &str, local: &std::path::Path, remote: &str) -> Result<Child> {
@@ -346,6 +379,18 @@ fn supervise(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_port_already_served_here_is_seen_on_either_loopback() {
+        let v4 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = v4.local_addr().unwrap().port();
+        assert!(serving_here(port));
+        drop(v4);
+        assert!(!serving_here(port));
+        if let Ok(v6) = std::net::TcpListener::bind("[::1]:0") {
+            assert!(serving_here(v6.local_addr().unwrap().port()));
+        }
+    }
 
     #[test]
     fn local_socket_path_is_short_and_sanitized() {

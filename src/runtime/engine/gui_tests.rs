@@ -1844,6 +1844,39 @@ fn closing_a_pane_offers_undo_and_remembers_its_spot() {
 }
 
 #[test]
+fn open_on_phone_forwards_only_a_port_a_pane_serves() {
+    with_test_state_dir("gui-open-phone", || {
+        let scratch = temp_scratch("gui-open-phone");
+        let (mut eng, _rx) = Engine::bare_for_test(scratch.clone());
+        eng.push_stub_pane("web", "lab");
+        eng.tailnet_dns = Some("xps.example.ts.net.".into());
+        let open = |eng: &mut Engine, target: &str| {
+            eng.handle_control(ControlRequest::Open {
+                target: target.into(),
+                on: Some("phone".into()),
+                scope: None,
+                from: None,
+            })
+        };
+        // Nothing serves :5173 yet, and a link off loopback needs a pane's thread.
+        assert!(!open(&mut eng, "http://localhost:5173/").ok);
+        assert!(!open(&mut eng, "https://example.com/").ok);
+        let vite = seance_core::ports::ListenPort {
+            port: 5173,
+            name: "vite".into(),
+            ..Default::default()
+        };
+        eng.ingest_ports([("web".to_string(), vec![vite])].into(), "XPS");
+        // The phone card's own ask: no pane, so no note, just the link.
+        let r = open(&mut eng, "http://127.0.0.1:5173/a");
+        assert!(r.ok);
+        assert_eq!(r.data.unwrap()["phone"], "http://xps.example.ts.net:5173/a");
+        assert_eq!(eng.phone_ports, [5173].into());
+        let _ = std::fs::remove_dir_all(&scratch);
+    });
+}
+
+#[test]
 fn a_port_start_posts_one_serve_line_and_its_stop_closes_the_forward() {
     with_test_state_dir("gui-ports", || {
         let scratch = temp_scratch("gui-ports");
@@ -1870,7 +1903,8 @@ fn a_port_start_posts_one_serve_line_and_its_stop_closes_the_forward() {
             std::fs::read_to_string(path).unwrap_or_default()
         };
 
-        assert_eq!(eng.ingest_ports(reading(), "XPS"), (vec![5173], vec![]));
+        // Serving alone puts nothing on the tailnet.
+        assert!(eng.ingest_ports(reading(), "XPS").is_empty());
         assert!(g
             .drain()
             .iter()
@@ -1880,20 +1914,25 @@ fn a_port_start_posts_one_serve_line_and_its_stop_closes_the_forward() {
         assert!(first
             .contains("📱\nserve: web on the XPS :5173 (vite) http://xps.example.ts.net:5173/"));
 
-        // Still listening: nothing new, no second line.
-        assert_eq!(eng.ingest_ports(reading(), "XPS"), (vec![], vec![]));
+        // A port no pane serves can't be put on the tailnet.
+        assert!(eng.open_port("web", 22, "phone").is_err());
+        // Picked for the phone: forwarded while it listens, no second serve line.
+        eng.open_port("web", 5173, "phone").unwrap();
+        g.drain();
+        let picked = pad(&eng);
+        assert_eq!(eng.ingest_ports(reading(), "XPS"), [5173].into());
         assert!(g.drain().is_empty());
-        assert_eq!(pad(&eng), first);
+        assert_eq!(pad(&eng), picked);
+        assert_eq!(picked.matches("serve: ").count(), 1);
 
         // Stopped: the chip goes and the forward closes.
-        assert_eq!(
-            eng.ingest_ports(Default::default(), "XPS"),
-            (vec![], vec![5173])
-        );
+        assert!(eng.ingest_ports(Default::default(), "XPS").is_empty());
         assert!(g
             .drain()
             .iter()
             .any(|e| matches!(e, GuiEvent::PanePorts { ports, .. } if ports.is_empty())));
+        // Back up later: it waits for a new pick.
+        assert!(eng.ingest_ports(reading(), "XPS").is_empty());
         let _ = std::fs::remove_dir_all(&scratch);
     });
 }
