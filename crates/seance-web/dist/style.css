@@ -3138,8 +3138,7 @@ body.m-kb-open #m-bar {
   }
   #sidebar .pin-rule,
   #sidebar .ql-strip,
-  #sidebar .ws-banish,
-  #sidebar .ws-row .ws-preview {
+  #sidebar .ws-banish {
     display: none;
   }
   #sidebar .space-row,
@@ -3151,28 +3150,58 @@ body.m-kb-open #m-bar {
     font-size: 15px;
   }
   #sidebar .space-row {
-    height: 46px;
+    height: 36px;
     padding: 0 12px;
   }
+  /* A session is a card: key-colored bar over a dark well holding the
+     circle's last line. Asleep circles have no preview, so no well. */
+  #sidebar .ws-row {
+    min-height: 0;
+    margin-bottom: 8px;
+    border-color: var(--mk-line);
+    border-bottom: 5px solid var(--mk-bbc);
+  }
   #sidebar .ws-main {
-    height: 42px;
-    padding: 0 12px;
+    height: 28px;
+    padding: 0 10px;
     border-left: 0;
-    background: none;
+    background: var(--mk-key);
+  }
+  #sidebar .ws-row .ws-preview {
+    margin: 0;
+    padding: 6px 10px 8px;
+    font-size: 12px;
+  }
+  #sidebar .ws-row .ws-preview::before {
+    content: "> ";
+  }
+  #sidebar .ws-row .ws-preview:empty {
+    display: none;
+  }
+  #sidebar .ws-row:not(.selected) .ws-main {
+    color: var(--key-fg, var(--text-dim));
+  }
+  #sidebar .ws-row:not(.selected) .ws-stat,
+  #sidebar .ws-row:not(.selected) .ws-count {
+    color: inherit;
+    opacity: 0.7;
   }
   #sidebar .ws-row.in-mode .ws-main {
     border-left: 3px solid var(--violet);
   }
-  #sidebar .space-row.current,
-  #sidebar .ws-row.selected {
+  #sidebar .space-row.current {
     background: var(--mk-bg);
+    border-color: var(--mk-on-line);
+    color: var(--mk-on);
+  }
+  #sidebar .ws-row.selected {
     border-color: var(--mk-on-line);
     border-bottom: 5px solid var(--mk-on-bbc);
     color: var(--mk-on);
   }
   #sidebar .ws-row .ws-name,
   #sidebar .ws-row.selected .ws-name {
-    font-size: 15px;
+    font-size: 13px;
     color: inherit;
   }
   #sidebar .ws-row.needs:not(.selected) .ws-name {
