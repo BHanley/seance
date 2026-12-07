@@ -259,6 +259,7 @@ pub struct RemoteTerminalView {
 impl RemoteTerminalView {
     pub fn new(terminal: gpui::Entity<RemoteTerminal>, cx: &mut Context<Self>) -> Self {
         cx.observe(&terminal, |_, _, cx| cx.notify()).detach();
+        crate::clipboard::watch_clipboard_age();
         Self {
             terminal,
             focus_handle: cx.focus_handle(),
@@ -640,7 +641,16 @@ impl RemoteTerminalView {
                 "c" => {
                     match pressed_copy(self.selection_text(cx), || cx.read_from_clipboard()) {
                         Pressed::Text(text) => self.copy_text(text, CopyBy::Chord, window, cx),
-                        Pressed::Image(img) => self.share_image(img, window, cx),
+                        Pressed::Image(img) => {
+                            match crate::clipboard::image_may_share(&img.bytes) {
+                                Ok(()) => self.share_image(img, window, cx),
+                                Err(why) => {
+                                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                                        || window.push_notification(Notification::error(why), cx),
+                                    ));
+                                }
+                            }
+                        }
                         Pressed::Nothing => {}
                     }
                     cx.stop_propagation();

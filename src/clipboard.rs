@@ -175,9 +175,152 @@ pub(crate) fn copied_toast(text: &str) -> String {
     }
 }
 
+/// How recent a clipboard image must be for a pressed copy to share it, so a
+/// stray Cmd+C doesn't re-send an old screenshot to the other machines.
+const FRESH_IMAGE: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Whether a clipboard image may be shared now. macOS: only one copied in the
+/// last 2 minutes, timed by the pasteboard's change counter (never its
+/// contents). Elsewhere there's no cheap timestamp, so only an image that
+/// differs from the last one shared.
+pub(crate) fn image_may_share(bytes: &[u8]) -> Result<(), &'static str> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = bytes;
+        mac_pasteboard::check_now();
+        if copied_recently(mac_pasteboard::changed_at(), std::time::SystemTime::now()) {
+            Ok(())
+        } else {
+            Err("image not shared: copied over 2 min ago")
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use std::hash::{Hash, Hasher};
+        static LAST: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut h);
+        let hash = Some(h.finish());
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if *last == hash {
+            return Err("image not shared: same image as last time");
+        }
+        *last = hash;
+        Ok(())
+    }
+}
+
+/// An image whose copy time is unknown (copied before Seance started) counts
+/// as old. Wall-clock time, since `Instant` on macOS stops while the Mac
+/// sleeps; a clock set back past the copy also counts as old.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn copied_recently(changed_at: Option<std::time::SystemTime>, now: std::time::SystemTime) -> bool {
+    changed_at.is_some_and(|t| now.duration_since(t).is_ok_and(|age| age <= FRESH_IMAGE))
+}
+
+/// Start timing pasteboard changes (macOS; a no-op elsewhere). Safe to call
+/// from every terminal view; only the first call starts the watch.
+pub(crate) fn watch_clipboard_age() {
+    #[cfg(target_os = "macos")]
+    mac_pasteboard::watch();
+}
+
+/// Reads only `[NSPasteboard generalPasteboard].changeCount`, once a second
+/// and on a pressed copy, and stamps the time it last moved. Raw objc calls,
+/// as in desktop_notify.rs.
+#[cfg(target_os = "macos")]
+mod mac_pasteboard {
+    use std::ffi::c_void;
+    use std::sync::Mutex;
+    use std::time::{Duration, SystemTime};
+
+    type Id = *mut c_void;
+    type Sel = *const c_void;
+
+    #[link(name = "AppKit", kind = "framework")]
+    extern "C" {}
+
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_getClass(name: *const std::ffi::c_char) -> Id;
+        fn sel_registerName(name: *const std::ffi::c_char) -> Sel;
+        fn objc_msgSend();
+        fn objc_autoreleasePoolPush() -> *mut c_void;
+        fn objc_autoreleasePoolPop(pool: *mut c_void);
+    }
+
+    /// (last change count seen, when it last moved; None until a move is seen).
+    static SEEN: Mutex<Option<(isize, Option<SystemTime>)>> = Mutex::new(None);
+
+    pub(super) fn watch() {
+        static START: std::sync::Once = std::sync::Once::new();
+        START.call_once(|| {
+            check_now();
+            let _ = std::thread::Builder::new()
+                .name("pasteboard-age".into())
+                .spawn(|| loop {
+                    std::thread::sleep(Duration::from_secs(1));
+                    check_now();
+                });
+        });
+    }
+
+    pub(super) fn check_now() {
+        let Some(count) = change_count() else { return };
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        match *seen {
+            Some((c, _)) if c == count => {}
+            Some(_) => *seen = Some((count, Some(SystemTime::now()))),
+            None => *seen = Some((count, None)),
+        }
+    }
+
+    pub(super) fn changed_at() -> Option<SystemTime> {
+        SEEN.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .and_then(|(_, at)| at)
+    }
+
+    fn change_count() -> Option<isize> {
+        unsafe {
+            let class = objc_getClass(c"NSPasteboard".as_ptr());
+            if class.is_null() {
+                return None;
+            }
+            let send_id: unsafe extern "C" fn(Id, Sel) -> Id =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            let send_int: unsafe extern "C" fn(Id, Sel) -> isize =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            let pool = objc_autoreleasePoolPush();
+            let board = send_id(class, sel_registerName(c"generalPasteboard".as_ptr()));
+            let count = (!board.is_null())
+                .then(|| send_int(board, sel_registerName(c"changeCount".as_ptr())));
+            objc_autoreleasePoolPop(pool);
+            count
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clipboard_image_is_shared_only_within_two_minutes_of_its_copy() {
+        let t = std::time::SystemTime::now();
+        let at = |secs| t + std::time::Duration::from_secs(secs);
+        assert!(copied_recently(Some(t), at(0)));
+        assert!(copied_recently(Some(t), at(120)));
+        assert!(!copied_recently(Some(t), at(121)));
+        assert!(
+            !copied_recently(Some(at(10)), t),
+            "clock set back past the copy"
+        );
+        assert!(
+            !copied_recently(None, at(0)),
+            "copied before Seance started"
+        );
+    }
 
     #[test]
     fn a_tiff_is_shared_as_png_and_a_png_as_is() {
