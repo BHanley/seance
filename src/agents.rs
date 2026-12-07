@@ -108,6 +108,16 @@ fn builtin(name: &str) -> Option<AgentProfile> {
             args: vec!["--always-approve".into()],
             note: Some("Grok Build TUI with always-approve.".into()),
         }),
+        "agy" => Some(AgentProfile {
+            name: "agy".into(),
+            // The daemon's PATH may not hold ~/.local/bin.
+            bin: first_existing(&[&shellexpand::tilde("~/.local/bin/agy")])
+                .unwrap_or_else(|| "agy".into()),
+            args: vec!["--dangerously-skip-permissions".into()],
+            note: Some(
+                "Antigravity CLI, no tool confirms, so it can ctl finish unattended.".into(),
+            ),
+        }),
         "codex" => {
             let bin = find_codex().unwrap_or_else(|| "codex".into());
             Some(AgentProfile {
@@ -207,7 +217,7 @@ pub fn resolve(name: &str) -> Result<AgentProfile, String> {
         });
     }
     let mut p = builtin(&key).ok_or_else(|| {
-        format!("unknown agent profile '{name}' (claude|grok|codex|shell or config)")
+        format!("unknown agent profile '{name}' (claude|grok|codex|agy|shell or config)")
     })?;
     // Resolve bin via PATH if relative.
     if !p.bin.contains('/') {
@@ -297,12 +307,18 @@ pub fn boot_dialog_step(screen: &str, dialog: BootDialog) -> Option<&'static [u8
         return Some(b"2\r");
     }
     let lines: Vec<&str> = screen.lines().collect();
-    let cursor = lines.iter().rposition(|l| {
-        let t = l.trim_start();
-        t.starts_with('❯') || t.starts_with('›')
-    })?;
+    let at = |marks: &[char]| {
+        lines
+            .iter()
+            .rposition(|l| l.trim_start().starts_with(marks))
+    };
+    // agy marks its choice with a plain `>`; only when neither glyph is there.
+    let cursor = at(&['❯', '›']).or_else(|| at(&['>']))?;
     let is_yes = |l: &str| {
-        let t = l.trim_start().trim_start_matches(['❯', '›']).trim_start();
+        let t = l
+            .trim_start()
+            .trim_start_matches(['❯', '›', '>'])
+            .trim_start();
         let t = t
             .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')
             .trim_start();
@@ -318,6 +334,13 @@ pub fn boot_dialog_step(screen: &str, dialog: BootDialog) -> Option<&'static [u8
     })
 }
 
+/// A whole word of `command` is the agy binary (a substring would hit "legacy").
+pub fn runs_agy(command: &str) -> bool {
+    command
+        .split_whitespace()
+        .any(|w| w.rsplit('/').next() == Some("agy"))
+}
+
 /// Guess profile name from a command line (for post-spawn boot clear).
 pub fn guess_profile_from_command(command: &str) -> Option<&'static str> {
     let c = command.to_ascii_lowercase();
@@ -327,6 +350,8 @@ pub fn guess_profile_from_command(command: &str) -> Option<&'static str> {
         Some("codex")
     } else if c.contains("grok") {
         Some("grok")
+    } else if runs_agy(command) {
+        Some("agy")
     } else {
         None
     }
@@ -334,7 +359,7 @@ pub fn guess_profile_from_command(command: &str) -> Option<&'static str> {
 
 /// Doctor report for known agents.
 pub fn doctor() -> Vec<DoctorRow> {
-    let names = ["claude", "grok", "codex", "shell"];
+    let names = ["claude", "grok", "codex", "agy", "shell"];
     names
         .iter()
         .map(|n| match resolve(n) {
@@ -416,6 +441,11 @@ mod tests {
                      › 1. Yes, continue\n  2. No, quit\n  Press enter to continue";
         assert_eq!(boot_dialog(codex), Some(BootDialog::Trust));
         assert_eq!(boot_dialog_step(codex, BootDialog::Trust), Some(&b"\r"[..]));
+
+        let agy = "Do you trust the contents of this project?\n\n> Yes, I trust this folder\n  No, exit\n";
+        assert_eq!(boot_dialog_step(agy, BootDialog::Trust), Some(&b"\r"[..]));
+        assert!(runs_agy("env X=1 /u/.local/bin/agy --x"));
+        assert!(!runs_agy("vim legacy.txt"));
 
         let update = "✨ Update available! 0.157 -> 0.158\n› 1. Update now\n  2. Skip\n  3. Skip until next version";
         assert_eq!(boot_dialog(update), Some(BootDialog::Update));

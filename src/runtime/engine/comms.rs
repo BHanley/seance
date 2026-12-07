@@ -40,7 +40,7 @@ pub struct Target {
 
 fn is_agent_command(command: &str) -> bool {
     let c = command.to_ascii_lowercase();
-    ["claude", "codex", "grok"].iter().any(|a| c.contains(a))
+    ["claude", "codex", "grok"].iter().any(|a| c.contains(a)) || crate::agents::runs_agy(&c)
 }
 
 impl Engine {

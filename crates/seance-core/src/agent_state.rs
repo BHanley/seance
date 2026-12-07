@@ -115,6 +115,7 @@ const AWAITING: &[&str] = &[
     "one you trust?",
     "Enter to select",
     "Skip until next version",
+    "Requesting permission for:",
 ];
 
 const BUSY: &[&str] = &[
@@ -148,12 +149,14 @@ const PLACEHOLDERS: &[&str] = &[
     "Use /skills to list available skills",
     "Try \"",
     "Press up to edit queued messages",
+    "Auto mode: edits",
 ];
 
 /// Footer hints an agent shows under its composer only mid-turn (grok's
 /// `Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+x:shortcuts`).
-const BUSY_FOOTER: &[&str] = &["Ctrl+c:cancel"];
-const FOOTER_WINDOW: usize = 3;
+const BUSY_FOOTER: &[&str] = &["Ctrl+c:cancel", "esc to cancel"];
+/// agy's background-task strip sits between its box and that footer.
+const FOOTER_WINDOW: usize = 8;
 
 /// Claude's marks for input queued behind a running turn.
 const QUEUED: &[&str] = &[
@@ -250,7 +253,7 @@ fn idle_composer(lines: &[&str]) -> bool {
     if p == 0 || p + 1 >= lines.len() || !is_rule(lines[p - 1]) || !is_rule(lines[p + 1]) {
         return false;
     }
-    let body = unboxed(lines[p]).trim_start_matches(['❯', '›']).trim();
+    let body = unboxed(lines[p]).trim_start_matches(['❯', '›', '>']).trim();
     let numbered = body
         .split_once(". ")
         .is_some_and(|(d, _)| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()));
@@ -271,13 +274,35 @@ fn unboxed(line: &str) -> &str {
     t.strip_suffix('│').unwrap_or(t).trim()
 }
 
-/// The input-box line: the last line opening with Claude's / grok's `❯` or
-/// Codex's `›` glyph. Last matters: grok echoes past prompts in its
+/// agy's input box is a plain `>` between two rules. Its echo of a sent prompt
+/// also sits under a rule, so the closing rule must follow, past only the
+/// box's own indented wrap lines.
+fn is_agy_box(lines: &[&str], i: usize) -> bool {
+    let l = lines[i];
+    // agy's footer must end the screen, so output left behind in a shell
+    // never reads as an input box. With a draft only the right half shows.
+    let footer = lines.iter().rev().find(|l| !l.trim().is_empty());
+    let live = footer.is_some_and(|f| {
+        f.starts_with("? for shortcuts")
+            || f.starts_with("esc to cancel")
+            || (f.starts_with("          ") && f.contains(" · "))
+    });
+    live && (l == ">" || l.starts_with("> "))
+        && i > 0
+        && is_rule(lines[i - 1])
+        && lines[i + 1..]
+            .iter()
+            .find(|l| !l.starts_with("  "))
+            .is_some_and(|l| is_rule(l))
+}
+
+/// The input-box line: the last line opening with Claude's / grok's `❯`,
+/// Codex's `›` glyph, or agy's boxed `>`. Last matters: grok echoes past prompts in its
 /// transcript with the same `❯`, above the composer.
 fn prompt_line(lines: &[&str]) -> Option<usize> {
-    lines.iter().rposition(|l| {
-        let t = unboxed(l);
-        t.starts_with('❯') || t.starts_with('›')
+    (0..lines.len()).rev().find(|&i| {
+        let t = unboxed(lines[i]);
+        t.starts_with('❯') || t.starts_with('›') || is_agy_box(lines, i)
     })
 }
 
@@ -290,6 +315,7 @@ pub fn composer_text(screen: &str) -> Option<String> {
     let body = t
         .strip_prefix('❯')
         .or_else(|| t.strip_prefix('›'))
+        .or_else(|| t.strip_prefix('>'))
         .unwrap_or(t)
         .trim();
     if PLACEHOLDERS.iter().any(|p| body.starts_with(p)) {
@@ -868,5 +894,36 @@ mod tests {
     fn a_dialog_is_never_mistaken_for_the_box_by_its_footer() {
         let screen = format!("{RULE}\n❯\n{RULE2}\n Enter to select · Esc to cancel\n Do you trust the files in this folder?\n");
         assert_eq!(classify(&screen, None).activity, Activity::AwaitingInput);
+    }
+    #[test]
+    fn agy_busy_idle_and_permission() {
+        let rule = "─".repeat(20);
+        let screen = |above: &str, body: &str, footer: &str| {
+            format!("{rule}\n> do it\n{above}\n{rule}\n{body}\n{rule}\n{footer}\n")
+        };
+        let busy = screen("⣻  Generating...", ">", "esc to cancel   auto");
+        assert_eq!(classify(&busy, None).activity, Activity::Busy);
+        let strip = format!("● sleep 12 running\n{rule}\n\nesc to cancel");
+        let strip = screen("⣻  Running command... 11s", ">", &strip);
+        assert_eq!(classify(&strip, None).activity, Activity::Busy);
+        let idle = screen(
+            "  Done.",
+            "> Auto mode: edits & safe commands",
+            "? for shortcuts",
+        );
+        assert_eq!(classify(&idle, None).activity, Activity::Idle);
+        assert_eq!(composer_text(&idle).as_deref(), Some(""));
+        // The same box left on screen above a shell prompt is not one.
+        let stale = format!("{idle}me@box proj %\n");
+        assert_eq!(classify(&stale, None).activity, Activity::Unknown);
+        let draft = screen(
+            "  Done.",
+            "> half typed",
+            "                    auto · Gemini",
+        );
+        assert!(composer_holds(&draft, "half typed"));
+        // The echoed prompt alone is not an input box.
+        let ask = format!("{rule}\n> do it\n\nRequesting permission for:\n   ls\n> 1. Yes\n");
+        assert_eq!(classify(&ask, None).activity, Activity::AwaitingInput);
     }
 }
