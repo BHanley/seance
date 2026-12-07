@@ -195,6 +195,58 @@ pub(super) fn render_cal_icon(cell: f32) -> AnyElement {
     render_amber_icon(&CAL_ICON, cell)
 }
 
+/// agy's arch, cell for cell from its CLI start banner (half-block rows decoded);
+/// 0 is empty. Drawn beside "agy" in Chat's Claude | agy toggle.
+const AGY_ARCH: [[u32; 12]; 10] = [
+    [0, 0, 0, 0, 0, 0xf2922e, 0xf07236, 0, 0, 0, 0, 0],
+    [
+        0, 0, 0, 0, 0xdbb131, 0xf6912e, 0xf37337, 0xf0583b, 0, 0, 0, 0,
+    ],
+    [
+        0, 0, 0, 0x9ec345, 0xb5b43e, 0xe2993d, 0xf67a34, 0xf86a35, 0xef5442, 0, 0, 0,
+    ],
+    [
+        0, 0, 0, 0x86c64e, 0x75b45e, 0xcc954d, 0xef7947, 0xe16652, 0xe14f59, 0, 0, 0,
+    ],
+    [
+        0, 0, 0x7cc251, 0x71c25c, 0x5ca98f, 0x5c91b3, 0x8373b0, 0x746fc3, 0x995da8, 0x9c5b97, 0, 0,
+    ],
+    [
+        0, 0, 0x80c654, 0x54b881, 0x4097de, 0, 0, 0x4a7ee4, 0x706ece, 0x8f64b4, 0, 0,
+    ],
+    [
+        0, 0, 0x61c37d, 0x43aeab, 0, 0, 0, 0, 0x4a80ea, 0x6c73d8, 0, 0,
+    ],
+    [
+        0, 0x6dc694, 0x62bad5, 0x47a8dc, 0, 0, 0, 0, 0x3d89fb, 0x4a81f0, 0x6579e1, 0,
+    ],
+    [
+        0, 0x6bc7a3, 0x64b6f6, 0, 0, 0, 0, 0, 0, 0x3886fb, 0x4881f4, 0,
+    ],
+    [
+        0x67b9f4, 0x64b6f6, 0, 0, 0, 0, 0, 0, 0, 0, 0x3883f9, 0x3d85fc,
+    ],
+];
+
+/// [`AGY_ARCH`] as `cell`-point squares.
+pub(super) fn render_agy_arch(cell: f32) -> AnyElement {
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .children(AGY_ARCH.iter().map(|row| {
+            div().flex().children(row.iter().map(|&c| {
+                let d = div().flex_none().size(px(cell));
+                if c == 0 {
+                    d
+                } else {
+                    d.bg(rgb(c))
+                }
+            }))
+        }))
+        .into_any_element()
+}
+
 fn render_amber_icon(rows: &[&str], cell: f32) -> AnyElement {
     div()
         .flex_none()
