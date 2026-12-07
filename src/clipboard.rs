@@ -48,6 +48,59 @@ pub(crate) fn copy_text_to_clipboard(text: &str, cx: &mut App) -> Result<&'stati
     }
 }
 
+/// Put a PNG shared from another window on the system clipboard. Linux:
+/// `wl-copy` on Wayland, else `xclip`, both as image/png (same crash reasoning
+/// as text). macOS, or neither tool: GPUI's pasteboard write.
+pub(crate) fn copy_png_to_clipboard(png: Vec<u8>, cx: &mut App) -> Result<&'static str, String> {
+    if cfg!(target_os = "linux") {
+        if std::env::var_os("WAYLAND_DISPLAY").is_some()
+            && spawn_feed("wl-copy", &["--type", "image/png"], &png)
+        {
+            return Ok("wl-copy");
+        }
+        if spawn_feed(
+            "xclip",
+            &["-selection", "clipboard", "-t", "image/png"],
+            &png,
+        ) {
+            return Ok("xclip");
+        }
+    }
+    let item = gpui::ClipboardItem {
+        entries: vec![gpui::ClipboardEntry::Image(gpui::Image::from_bytes(
+            gpui::ImageFormat::Png,
+            png,
+        ))],
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cx.write_to_clipboard(item)))
+        .map(|()| "gpui")
+        .map_err(|_| "gpui clipboard write panicked".into())
+}
+
+/// A clipboard image as the PNG a shared copy carries: a PNG as is, anything
+/// else (the Mac pasteboard's TIFF) converted. Err says why it isn't shared.
+pub(crate) fn shareable_png(format: gpui::ImageFormat, bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let png = if format == gpui::ImageFormat::Png {
+        bytes.to_vec()
+    } else {
+        let img =
+            image::load_from_memory(bytes).map_err(|e| format!("can't read the image: {e}"))?;
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png)
+            .map_err(|e| format!("can't convert the image: {e}"))?;
+        out.into_inner()
+    };
+    let cap = seance_core::clipshare::MAX_SHARED_IMAGE_BYTES;
+    if png.len() > cap {
+        return Err(format!(
+            "image not shared: {:.1} MB is over the {} MB cap",
+            png.len() as f64 / (1024. * 1024.),
+            cap / (1024 * 1024)
+        ));
+    }
+    Ok(png)
+}
+
 /// Trim `text` to [`MAX_COPY_BYTES`] on a char boundary, marking the cut so a
 /// truncated paste can't pass for the whole thing. Returns true if it cut.
 pub(crate) fn cap_copy_len(text: &mut String) -> bool {
@@ -78,10 +131,14 @@ fn try_wl_copy(text: &str) -> Option<&'static str> {
 }
 
 fn spawn_wl_copy(text: &str, primary: bool) -> bool {
-    let mut cmd = Command::new("wl-copy");
-    if primary {
-        cmd.arg("--primary");
-    }
+    let args: &[&str] = if primary { &["--primary"] } else { &[] };
+    spawn_feed("wl-copy", args, text.as_bytes())
+}
+
+/// Spawn a clipboard owner (`wl-copy`, `xclip`) with `bytes` on stdin.
+fn spawn_feed(prog: &str, args: &[&str], bytes: &[u8]) -> bool {
+    let mut cmd = Command::new(prog);
+    cmd.args(args);
     // --foreground keeps it simple for small pastes in some versions; we still
     // don't wait. Prefer default (background) ownership behavior of wl-clipboard.
     cmd.stdin(Stdio::piped())
@@ -91,7 +148,7 @@ fn spawn_wl_copy(text: &str, primary: bool) -> bool {
         return false;
     };
     if let Some(mut stdin) = child.stdin.take() {
-        if stdin.write_all(text.as_bytes()).is_err() {
+        if stdin.write_all(bytes).is_err() {
             let _ = child.kill();
             let _ = child.wait();
             return false;
@@ -121,6 +178,26 @@ pub(crate) fn copied_toast(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tiff_is_shared_as_png_and_a_png_as_is() {
+        let img = image::RgbaImage::from_pixel(3, 2, image::Rgba([200, 10, 10, 255]));
+        let mut tiff = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut tiff, image::ImageFormat::Tiff).unwrap();
+        let png = shareable_png(gpui::ImageFormat::Tiff, tiff.get_ref()).unwrap();
+        let back = image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap();
+        assert_eq!(back.to_rgba8(), img);
+        assert_eq!(shareable_png(gpui::ImageFormat::Png, &png).unwrap(), png);
+        assert!(shareable_png(gpui::ImageFormat::Tiff, b"not an image").is_err());
+    }
+
+    #[test]
+    fn an_image_over_ten_mb_is_not_shared() {
+        let cap = seance_core::clipshare::MAX_SHARED_IMAGE_BYTES;
+        assert!(shareable_png(gpui::ImageFormat::Png, &vec![0; cap]).is_ok());
+        let err = shareable_png(gpui::ImageFormat::Png, &vec![0; cap + 1]).unwrap_err();
+        assert!(err.contains("over the 10 MB cap"), "{err}");
+    }
 
     #[test]
     fn a_one_line_copy_doesnt_talk_about_lines() {

@@ -1630,10 +1630,17 @@ impl Engine {
                     },
                 });
             }
-            GuiRequest::ShareClip { text } => {
+            GuiRequest::ShareClip { text, png_b64 } => {
+                if png_b64
+                    .as_deref()
+                    .is_some_and(|p| !seance_core::clipshare::image_fits(p))
+                {
+                    return None;
+                }
                 // Only the other windows: the sender already holds it.
                 let ev = GuiEvent::SharedClip {
                     text: seance_core::clipshare::capped(text),
+                    png_b64,
                 };
                 self.gui_conns
                     .retain(|c| c.id == window_id || c.out.push_event(ev.clone()));

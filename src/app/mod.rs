@@ -1547,8 +1547,21 @@ impl SeanceApp {
                 }
                 cx.notify();
             }
-            GuiEvent::SharedClip { text } => {
+            GuiEvent::SharedClip {
+                text,
+                png_b64: None,
+            } => {
                 let _ = crate::clipboard::copy_text_to_clipboard(&text, cx);
+            }
+            GuiEvent::SharedClip {
+                png_b64: Some(b64), ..
+            } => {
+                use base64::Engine as _;
+                if let Ok(png) = base64::engine::general_purpose::STANDARD.decode(b64) {
+                    if let Err(e) = crate::clipboard::copy_png_to_clipboard(png, cx) {
+                        eprintln!("[seance gui] shared image not put on the clipboard: {e}");
+                    }
+                }
             }
             GuiEvent::PaneClipboard { pane, text } => {
                 // Only the window you're typing in takes the copy.

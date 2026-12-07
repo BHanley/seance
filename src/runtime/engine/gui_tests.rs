@@ -1728,7 +1728,7 @@ fn a_shared_copy_reaches_the_other_windows_only() {
         }
         let shared = |g: &FakeGui| {
             g.drain().into_iter().find_map(|e| match e {
-                GuiEvent::SharedClip { text } => Some(text),
+                GuiEvent::SharedClip { text, .. } => Some(text),
                 _ => None,
             })
         };
@@ -1736,6 +1736,7 @@ fn a_shared_copy_reaches_the_other_windows_only() {
         eng.handle_gui(
             GuiRequest::ShareClip {
                 text: "hello".into(),
+                png_b64: None,
             },
             &a.id,
         );
@@ -1745,11 +1746,42 @@ fn a_shared_copy_reaches_the_other_windows_only() {
 
         // An oversized copy is cut before it fans out.
         let big = "x".repeat(seance_core::clipshare::MAX_SHARED_BYTES + 10);
-        eng.handle_gui(GuiRequest::ShareClip { text: big }, &b.id);
+        eng.handle_gui(
+            GuiRequest::ShareClip {
+                text: big,
+                png_b64: None,
+            },
+            &b.id,
+        );
         assert_eq!(
             shared(&a).map(|t| t.len()),
             Some(seance_core::clipshare::MAX_SHARED_BYTES)
         );
+
+        c.drain();
+        // An image goes out whole, or not at all when it's over the cap.
+        let image = |g: &FakeGui| {
+            g.drain().into_iter().find_map(|e| match e {
+                GuiEvent::SharedClip { png_b64, .. } => Some(png_b64),
+                _ => None,
+            })
+        };
+        let share = |eng: &mut Engine, b64: String| {
+            eng.handle_gui(
+                GuiRequest::ShareClip {
+                    text: String::new(),
+                    png_b64: Some(b64),
+                },
+                &a.id,
+            )
+        };
+        share(&mut eng, "iVBORw0KGgo=".into());
+        assert_eq!(image(&b), Some(Some("iVBORw0KGgo=".into())));
+        assert_eq!(image(&c).map(|p| p.map(|p| p.len())), Some(Some(12)));
+        let over = (seance_core::clipshare::MAX_SHARED_IMAGE_BYTES + 3) / 3 * 4;
+        share(&mut eng, "A".repeat(over));
+        assert_eq!(image(&b), None);
+        assert_eq!(image(&c), None);
         let _ = std::fs::remove_dir_all(&scratch);
     });
 }

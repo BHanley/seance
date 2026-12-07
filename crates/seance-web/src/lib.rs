@@ -153,6 +153,19 @@ impl subs::SubStore for LocalStore {
     }
 }
 
+/// Call a function the page's script hangs on `window` (index.html), if it's there.
+fn call_page(name: &str, arg: Option<&str>) {
+    let w = window();
+    if let Ok(f) = js_sys::Reflect::get(&w, &JsValue::from_str(name)) {
+        if let Some(f) = f.dyn_ref::<js_sys::Function>() {
+            let _ = match arg {
+                Some(a) => f.call1(&w, &JsValue::from_str(a)),
+                None => f.call0(&w),
+            };
+        }
+    }
+}
+
 impl App {
     fn new() -> Rc<App> {
         // Local activity/touch clocks live in the performance.now() domain;
@@ -265,10 +278,20 @@ impl App {
                     }
                 }
             }
-            Applied::Clip { text } => {
+            Applied::Clip {
+                text,
+                png_b64: None,
+            } => {
+                // A newer copy: an image the page still keeps mustn't land on top.
+                call_page("seanceClipCancel", None);
                 // Browsers only allow this while the page has focus; a refusal is fine.
                 let _ = window().navigator().clipboard().write_text(&text);
             }
+            // The page's script writes the image, or keeps it for the next tap
+            // when the page can't write now (index.html, seanceClipImage).
+            Applied::Clip {
+                png_b64: Some(b64), ..
+            } => call_page("seanceClipImage", Some(&b64)),
             Applied::Preview { pane } => {
                 let st = self.state.borrow();
                 if let (Some(p), Some(ch)) = (st.pane(&pane), self.chrome.borrow().as_ref()) {
@@ -968,7 +991,10 @@ impl App {
         if (ctrl || meta) && (key == "c" || key == "C") {
             if let Some(text) = self.selection_text() {
                 let _ = window().navigator().clipboard().write_text(&text);
-                self.send(&GuiRequest::ShareClip { text });
+                self.send(&GuiRequest::ShareClip {
+                    text,
+                    png_b64: None,
+                });
                 *self.selection.borrow_mut() = None;
                 self.dirty_grids.borrow_mut().insert(pane);
                 ev.prevent_default();
