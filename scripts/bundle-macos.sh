@@ -65,7 +65,8 @@ if [[ $DO_BUILD -eq 1 ]]; then
   (cd "$ROOT" && cargo build --release)
 fi
 
-BIN="$ROOT/target/release/seance"
+# A shared CARGO_TARGET_DIR (the Mac builders use one) holds the binary instead of target/.
+BIN="${CARGO_TARGET_DIR:-$ROOT/target}/release/seance"
 if [[ ! -x "$BIN" ]]; then
   echo "no release binary at $BIN — drop --no-build, or run cargo build --release" >&2
   exit 1
