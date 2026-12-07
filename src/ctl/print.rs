@@ -402,7 +402,9 @@ COMMANDS:
     rename-pane [PANE] NAME       set a pane's display name (quote a multi-word NAME)
     space [list]                  spaces and the circles in each
     space new NAME · rename SPACE NAME · rm SPACE · default SPACE
-    move [CIRCLE] SPACE           put a circle in a space
+    space reorder SPACE --before SPACE2|--last   move a space in the rail
+    move [CIRCLE] SPACE [--before CIRCLE2|--last]  put a circle in a space
+         (--before/--last also set its place there, the rail's order)
     move-pane PANE CIRCLE [--before PANE]  move a pane into another circle
          (the pane keeps its old $SEANCE_WORKSPACE: its own ctl stays scoped
           there until restarted — use --all from inside it)

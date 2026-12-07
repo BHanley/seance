@@ -584,7 +584,7 @@ pub enum ControlRequest {
         from: Option<String>,
     },
 
-    /// `space list|new|rename|rm|default|move` — edits the rail's spaces
+    /// `space list|new|rename|rm|default|move|reorder` — edits the rail's spaces
     /// (`seance_core::spaces`) in the shared arrangement blob.
     Space {
         action: String,
