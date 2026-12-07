@@ -1235,6 +1235,79 @@ fn space_ops_edit_the_rail_blob_and_keep_its_other_keys() {
     });
 }
 
+/// `move … --before/--last` sets the rail order (`workspace_order`, the one a
+/// rail drag writes) and `space list` reads it back; `space reorder` orders
+/// spaces. A bad `--before` changes nothing.
+#[test]
+fn move_and_space_reorder_set_the_rail_order() {
+    with_test_state_dir("space-order", || {
+        let scratch = std::env::temp_dir().join(format!("seance-space-order-{}", now_ms()));
+        let (mut eng, _rx) = Engine::bare_for_test(scratch.clone());
+        for ws in ["a", "b", "c", "d"] {
+            eng.push_stub_pane(ws, ws);
+        }
+        let path = crate::daemon::fsbridge::subs_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{}").unwrap();
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let list = |eng: &mut Engine| {
+            let v = eng.space_op("list", &[], None).unwrap();
+            v["spaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|sp| {
+                    let cs: Vec<String> = sp["circles"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|c| c["workspace"].as_str().unwrap().to_string())
+                        .collect();
+                    format!("{}:{}", sp["id"].as_str().unwrap(), cs.join(","))
+                })
+                .collect::<Vec<_>>()
+        };
+
+        // Before, then last, inside one space.
+        eng.space_op("move", &s(&["d", "general", "--before", "b"]), None)
+            .unwrap();
+        assert_eq!(list(&mut eng), vec!["general:main,a,d,b,c"]);
+        eng.space_op("move", &s(&["a", "general", "--last"]), None)
+            .unwrap();
+        assert_eq!(list(&mut eng), vec!["general:main,d,b,c,a"]);
+
+        // Unknown circle: refused, nothing moves.
+        assert!(eng
+            .space_op("move", &s(&["d", "general", "--before", "nope"]), None)
+            .is_err());
+        assert!(eng
+            .space_op("move", &s(&["nope", "general", "--last"]), None)
+            .is_err());
+        assert_eq!(list(&mut eng), vec!["general:main,d,b,c,a"]);
+
+        // Cross-space with --before: lands in the new space before its circle;
+        // a --before circle in another space is refused before anything moves.
+        eng.space_op("new", &s(&["later"]), None).unwrap();
+        eng.space_op("move", &s(&["c", "later"]), None).unwrap();
+        assert!(eng
+            .space_op("move", &s(&["b", "later", "--before", "a"]), None)
+            .is_err());
+        eng.space_op("move", &s(&["b", "later", "--before", "c"]), None)
+            .unwrap();
+        assert_eq!(list(&mut eng), vec!["general:main,d,a", "later:b,c"]);
+
+        // Spaces: before and last.
+        eng.space_op("reorder", &s(&["later", "--before", "general"]), None)
+            .unwrap();
+        assert_eq!(list(&mut eng), vec!["later:b,c", "general:main,d,a"]);
+        eng.space_op("reorder", &s(&["later", "--last"]), None)
+            .unwrap();
+        assert_eq!(list(&mut eng), vec!["general:main,d,a", "later:b,c"]);
+        assert!(eng.space_op("reorder", &s(&["later"]), None).is_err());
+        let _ = std::fs::remove_dir_all(&scratch);
+    });
+}
+
 /// Done, orphaned and cancelled tasks leave saved state a week after they
 /// finish; open and queued ones stay however old they are.
 #[test]
