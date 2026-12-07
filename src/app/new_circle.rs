@@ -130,6 +130,7 @@ pub(super) fn command_takes_tasks(command: Option<&str>) -> bool {
         ["claude", "codex", "lead-resume"]
             .iter()
             .any(|a| c.contains(a))
+            || crate::agents::runs_agy(c)
     })
 }
 
