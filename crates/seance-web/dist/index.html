@@ -60,6 +60,16 @@
         seance_mobile_move_to_space,
         seance_mobile_sleep_state,
         seance_mobile_set_asleep,
+        seance_mobile_pane_name,
+        seance_mobile_pane_edit,
+        seance_mobile_select_line,
+        seance_mobile_select_drag,
+        seance_mobile_copy_text,
+        seance_mobile_clear_selection,
+        seance_mobile_jump_prompt,
+        seance_mobile_font_px,
+        seance_mobile_set_font,
+        seance_mobile_pinch_end,
       } from './seance_web.js';
       await init();
       // The phone chrome below is plain JS and can't reach the websocket —
@@ -81,6 +91,16 @@
         moveToSpace: seance_mobile_move_to_space,
         sleepState: seance_mobile_sleep_state,
         setAsleep: seance_mobile_set_asleep,
+        paneName: seance_mobile_pane_name,
+        paneEdit: seance_mobile_pane_edit,
+        selectLine: seance_mobile_select_line,
+        selectDrag: seance_mobile_select_drag,
+        copyText: seance_mobile_copy_text,
+        clearSelection: seance_mobile_clear_selection,
+        jumpPrompt: seance_mobile_jump_prompt,
+        fontPx: seance_mobile_font_px,
+        setFont: seance_mobile_set_font,
+        pinchEnd: seance_mobile_pinch_end,
       };
       window.dispatchEvent(new Event('seance-ready'));
     </script>
@@ -123,26 +143,27 @@
         }
 
         // ── accessory bar layout ──────────────────────────────────────────
-        // One row, data-driven. Adding a key is one entry:
+        // Two rows, data-driven. Adding a key is one entry:
         //   {k:'F5'}                     → named key (map_key_name names)
         //   {k:'c', label:'^C', ctrl:1}  → one-shot combo
         //   {mod:'ctrl'}                 → sticky modifier
+        //   {paste:1}                    → clipboard into the typing line
+        //   {pad:1}                      → the round arrow pad
         // The encoder already understands every name map_key_name accepts, so
         // nothing below needs a Rust change. Shift+enter is a newline that
-        // does not submit (agent prompts). Stop is esc, which interrupts an
-        // agent; keep:1 leaves the typed line unsent. nav:1 drops the
-        // keyboard and opens the circle list, since the ☰ button hides with
-        // the keyboard up.
+        // does not submit (agent prompts). Stop is esc that leaves the typed
+        // line unsent (keep:1), so it interrupts an agent without sending.
+        // nav:1 drops the keyboard and opens the circle list.
         var ROWS = [
           [
-            { nav: 1, label: '☰' },
-            { k: 'Escape', label: '■ stop', keep: 1 },
-            { k: 'ArrowLeft', label: '←' },
-            { k: 'ArrowDown', label: '↓' },
-            { k: 'ArrowUp', label: '↑' },
-            { k: 'ArrowRight', label: '→' },
-            { k: 'Enter', shift: 1, label: '⇧⏎' },
+            { k: 'Escape', label: 'esc' },
+            { k: 'Tab', label: 'tab' },
+            { mod: 'ctrl', label: 'ctrl' },
+            { paste: 1, label: 'paste' },
+            { k: 'Enter', label: '⏎' },
+            { k: 'Escape', label: '■ stop', keep: 1, cls: 'stop' },
           ],
+          [{ k: 'Enter', shift: 1, label: '⇧⏎' }, { nav: 1, label: '☰' }, { pad: 1 }],
         ];
 
         var mods = { ctrl: false, alt: false, shift: false };
@@ -259,6 +280,62 @@
         sleepBtn.type = 'button';
         var menuSpacesHead = mk('div', null, 'm-menu-sec', 'move to space');
         var spaceBtns = mk('div', 'm-menu-spaces');
+        // The phone has no pane title strip, so the pane's rename and close
+        // live here, under the circle's.
+        var menuPaneHead = mk('div', null, 'm-menu-sec', 'pane');
+        var menuPane = mk('div', 'm-menu-pane');
+        var paneInput = document.createElement('input');
+        paneInput.type = 'text';
+        paneInput.setAttribute('autocomplete', 'off');
+        paneInput.setAttribute('autocorrect', 'off');
+        paneInput.setAttribute('autocapitalize', 'none');
+        paneInput.setAttribute('spellcheck', 'false');
+        paneInput.setAttribute('aria-label', 'pane name');
+        var paneSave = mk('button', null, 'm-sheet-btn', 'rename');
+        paneSave.type = 'button';
+        menuPane.appendChild(paneInput);
+        menuPane.appendChild(paneSave);
+        var paneKill = mk('button', 'm-menu-kill', 'm-sheet-btn', 'close pane');
+        paneKill.type = 'button';
+        // Look: this phone's skin (CSS only, saved on the phone). Every look
+        // rule lives inside the phone media query, so desktop never changes.
+        var LOOK_KEY = 'seance.phone.look';
+        var menuLookHead = mk('div', null, 'm-menu-sec', 'look');
+        var lookBtns = mk('div', 'm-menu-looks');
+        [
+          ['plain', 'Plain'],
+          ['amber', 'Amber CRT'],
+          ['green', 'Green phosphor'],
+          ['beige', 'Beige terminal'],
+          ['hearth', 'Hearth'],
+        ].forEach(function (l) {
+          var b = mk('button', null, 'm-sheet-btn', l[1]);
+          b.type = 'button';
+          b.setAttribute('data-look', l[0]);
+          lookBtns.appendChild(b);
+        });
+        function applyLook(id) {
+          if (!id || id === 'plain') delete body.dataset.look;
+          else body.dataset.look = id;
+          lookBtns.querySelectorAll('button').forEach(function (b) {
+            b.classList.toggle('on', b.getAttribute('data-look') === (id || 'plain'));
+          });
+        }
+        try {
+          applyLook(localStorage.getItem(LOOK_KEY));
+        } catch (_) {
+          applyLook(null);
+        }
+        lookBtns.addEventListener('click', function (e) {
+          var b = e.target.closest && e.target.closest('button[data-look]');
+          if (!b) return;
+          e.preventDefault();
+          var id = b.getAttribute('data-look');
+          applyLook(id);
+          try {
+            localStorage.setItem(LOOK_KEY, id);
+          } catch (_) {}
+        });
         var menuConnHead = mk('div', null, 'm-menu-sec', 'connection');
         var menuConn = mk('div', 'm-menu-conn', null, '');
         // Destructive, so it sits at the bottom, away from the controls you
@@ -279,6 +356,11 @@
           modeBtns,
           menuSpacesHead,
           spaceBtns,
+          menuPaneHead,
+          menuPane,
+          paneKill,
+          menuLookHead,
+          lookBtns,
           menuConnHead,
           menuConn,
           menuDangerHead,
@@ -438,7 +520,56 @@
           }
         });
 
+        function commitPaneRename() {
+          var v = paneInput.value.trim();
+          paneInput.blur();
+          if (!v || !window.seanceMobile) return;
+          if (window.seanceMobile.paneEdit(v)) toast('renamed pane');
+        }
+        paneSave.addEventListener('click', function (e) {
+          e.preventDefault();
+          commitPaneRename();
+        });
+        paneInput.addEventListener('keydown', function (e) {
+          e.stopPropagation();
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitPaneRename();
+          }
+        });
+        // Same two-tap arm as banish: closing a pane ends its process.
+        var killArm = null;
+        function disarmKill() {
+          clearTimeout(killArm);
+          killArm = null;
+          paneKill.textContent = 'close pane';
+          paneKill.classList.remove('armed');
+        }
+        paneKill.addEventListener('click', function (e) {
+          e.preventDefault();
+          if (!killArm) {
+            paneKill.textContent = 'tap again to close';
+            paneKill.classList.add('armed');
+            killArm = setTimeout(disarmKill, 3000);
+            return;
+          }
+          disarmKill();
+          if (window.seanceMobile && window.seanceMobile.paneEdit(null)) {
+            closeMenu();
+            toast('closed pane');
+          }
+        });
+        function paintPane() {
+          var n = window.seanceMobile ? window.seanceMobile.paneName() : undefined;
+          var none = n === undefined || n === null;
+          menuPaneHead.hidden = none;
+          menuPane.hidden = none;
+          paneKill.hidden = none;
+          paneInput.value = none ? '' : n;
+        }
+
         function openMenu() {
+          paintPane();
           var t = document.querySelector('.tb-title');
           menuTitle.textContent = t ? t.textContent : '';
           nameInput.value = menuTitle.textContent;
@@ -452,6 +583,7 @@
         }
         function closeMenu() {
           disarmBanish();
+          disarmKill();
           menu.hidden = true;
           body.classList.remove('m-menu-open');
         }
@@ -464,7 +596,14 @@
           if (!mobile()) return;
           var t = e.target;
           if (!t || !t.closest) return;
-          if (!t.closest('.tb-title')) return;
+          if (t.closest('.tb-nav')) {
+            e.preventDefault();
+            if (kbOpen()) closeKb();
+            if (!menu.hidden) closeMenu();
+            setNav(!body.classList.contains('m-nav-open'));
+            return;
+          }
+          if (!t.closest('.tb-title, .tb-more')) return;
           e.preventDefault();
           if (menu.hidden) openMenu();
           else closeMenu();
@@ -494,9 +633,15 @@
         catcher.setAttribute('aria-label', 'terminal input');
         catcher.setAttribute('placeholder', 'type, enter sends');
         // lib.rs sends any `paste` on the document straight to the focused
-        // pane; a paste into the line should wait for Enter like typing.
+        // pane; a paste into the line should wait for Enter like typing. A
+        // one-line input drops newlines, so a multi-line paste goes to the
+        // pane at once as a bracketed paste, after whatever was typed.
         catcher.addEventListener('paste', function (e) {
           e.stopPropagation();
+          var t = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+          if (!/[\r\n]/.test(t)) return;
+          e.preventDefault();
+          if (flushLine()) window.seanceMobile.text(t, false);
         });
         var composing = false;
         catcher.addEventListener('compositionstart', function () {
@@ -525,7 +670,8 @@
         }
 
         function accKey(spec) {
-          var b = mk('button', null, 'm-acc-key', spec.label || spec.k);
+          if (spec.pad) return arrowPad();
+          var b = mk('button', null, 'm-acc-key' + (spec.cls ? ' ' + spec.cls : ''), spec.label || spec.k);
           b.type = 'button';
           if (spec.mod) b.setAttribute('data-mod', spec.mod);
           // pointerdown, not click: the catcher must never lose focus, or iOS
@@ -543,9 +689,89 @@
               paintMods();
               return;
             }
+            if (spec.paste) {
+              pasteLine();
+              return;
+            }
             if (spec.keep || flushLine()) sendKey(spec.k, spec.ctrl, spec.alt, spec.shift);
           });
           return b;
+        }
+        // The clipboard lands in the typing line, like typed text: Enter sends.
+        // The line can't hold a newline, so more than one line goes to the
+        // pane at once as a paste, like a paste into the line does.
+        function pasteLine() {
+          if (!navigator.clipboard || !navigator.clipboard.readText) {
+            toast('paste needs https — use the seance.ham.xyz url');
+            return;
+          }
+          navigator.clipboard.readText().then(
+            function (t) {
+              if (!/[\r\n]/.test(t)) catcher.value += t;
+              else if (flushLine()) window.seanceMobile.text(t, false);
+            },
+            function () {
+              toast('clipboard refused');
+            }
+          );
+        }
+
+        // Round arrow pad: tap an edge for one step, hold to repeat, or drag the
+        // nub and the direction follows the finger.
+        var PAD_KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+        function padDir(dx, dy) {
+          if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return null;
+          if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'right' : 'left';
+          return dy > 0 ? 'down' : 'up';
+        }
+        function arrowPad() {
+          var pad = mk('div', null, 'm-pad');
+          pad.setAttribute('aria-label', 'arrow keys');
+          ['up', 'down', 'left', 'right'].forEach(function (d) {
+            pad.appendChild(mk('span', null, 'm-pad-' + d, { up: '↑', down: '↓', left: '←', right: '→' }[d]));
+          });
+          var nub = mk('span', null, 'm-pad-nub');
+          pad.appendChild(nub);
+          var dir = null, rep = null, wait = null;
+          function stop() {
+            clearTimeout(wait);
+            clearInterval(rep);
+            wait = rep = null;
+            dir = null;
+            nub.style.transform = '';
+          }
+          function aim(e) {
+            var r = pad.getBoundingClientRect();
+            var dx = e.clientX - (r.left + r.width / 2);
+            var dy = e.clientY - (r.top + r.height / 2);
+            var max = r.width / 2 - 18;
+            var len = Math.hypot(dx, dy) || 1;
+            var k = Math.min(1, max / len);
+            nub.style.transform = 'translate(' + dx * k + 'px,' + dy * k + 'px)';
+            return padDir(dx, dy);
+          }
+          pad.addEventListener('pointerdown', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            try {
+              pad.setPointerCapture(e.pointerId);
+            } catch (_) {}
+            dir = aim(e);
+            if (!dir || !flushLine()) return;
+            sendKey(PAD_KEYS[dir]);
+            wait = setTimeout(function () {
+              rep = setInterval(function () {
+                if (dir) sendKey(PAD_KEYS[dir]);
+              }, 90);
+            }, 380);
+          });
+          pad.addEventListener('pointermove', function (e) {
+            if (!wait && !rep) return;
+            dir = aim(e);
+          });
+          pad.addEventListener('pointerup', stop);
+          pad.addEventListener('pointercancel', stop);
+          return pad;
         }
         ROWS.forEach(function (row) {
           var r = mk('div', null, 'm-acc-row');
@@ -554,17 +780,13 @@
           });
           accRows.appendChild(r);
         });
-        var accDone = mk('button', 'm-acc-done', 'm-acc-key wide', 'done');
-        accDone.type = 'button';
-        accDone.addEventListener('pointerdown', function (e) {
-          e.preventDefault();
-          closeKb();
-        });
-        var accRight = mk('div', null, 'm-acc-right');
-        accRight.appendChild(accDone);
         acc.appendChild(accRows);
-        acc.appendChild(accRight);
         acc.appendChild(catcher);
+        // The mic sits at the end of the typing line.
+        acc.appendChild(micBtn);
+        micBtn.addEventListener('pointerdown', function (e) {
+          e.preventDefault(); // keep the typing line focused, or the keyboard drops
+        });
         body.appendChild(acc);
 
         function kbOpen() {
@@ -586,6 +808,13 @@
           applyInsets();
         }
         kbBtn.addEventListener('click', function (e) {
+          e.preventDefault();
+          if (kbOpen()) closeKb();
+          else openKb();
+        });
+        // The pane pill (built by ui.rs) ends in ⌨.
+        document.addEventListener('click', function (e) {
+          if (!e.target.closest || !e.target.closest('.pill-kb')) return;
           e.preventDefault();
           if (kbOpen()) closeKb();
           else openKb();
@@ -1022,7 +1251,7 @@
           recTick = null;
         var recTimer = mk('div', 'm-rec-timer', null, '0:00');
         recTimer.hidden = true;
-        bar.appendChild(recTimer);
+        acc.appendChild(recTimer);
 
         function stopTracks() {
           if (stream) {
@@ -1099,6 +1328,118 @@
           else startRec();
         });
 
+        // ── hold to copy ──────────────────────────────────────────────────
+        // A hold on a pane selects the wrapped line under the finger (the wasm
+        // picks the rows), with flame handles to stretch it and a small bar:
+        // Copy / Copy all / ⤒ Last prompt. Any other tap dismisses it.
+        var copyBar = mk('div', 'm-copy');
+        copyBar.hidden = true;
+        var copyOne = mk('button', null, null, 'Copy');
+        var copyAll = mk('button', null, null, 'Copy all');
+        var copyJump = mk('button', 'm-copy-jump', null, '⤒ Last prompt');
+        [copyOne, copyAll, copyJump].forEach(function (b) {
+          b.type = 'button';
+          copyBar.appendChild(b);
+        });
+        var handles = [mk('div', null, 'm-handle'), mk('div', null, 'm-handle')];
+        body.appendChild(copyBar);
+        handles.forEach(function (h) {
+          h.hidden = true;
+          body.appendChild(h);
+        });
+        function placeSelection(json) {
+          var r;
+          try {
+            r = JSON.parse(json);
+          } catch (_) {
+            return clearSelection();
+          }
+          handles[0].style.left = r.x0 - 6 + 'px';
+          handles[0].style.top = r.y0 - 6 + 'px';
+          handles[1].style.left = r.x1 - 6 + 'px';
+          handles[1].style.top = r.y1 - 6 + 'px';
+          copyBar.style.top = Math.max(8, r.top - 52) + 'px';
+          copyBar.hidden = false;
+          handles[0].hidden = handles[1].hidden = false;
+        }
+        function clearSelection() {
+          if (copyBar.hidden) return;
+          copyBar.hidden = true;
+          handles[0].hidden = handles[1].hidden = true;
+          if (window.seanceMobile) window.seanceMobile.clearSelection();
+        }
+        // http (tailnet IP) has no async clipboard; a selected textarea and
+        // execCommand still works inside the tap.
+        function copyOut(text) {
+          if (!text) return toast('nothing to copy');
+          var ta2 = document.createElement('textarea');
+          ta2.value = text;
+          ta2.setAttribute('readonly', '');
+          ta2.style.position = 'fixed';
+          ta2.style.opacity = '0';
+          body.appendChild(ta2);
+          ta2.select();
+          var ok = false;
+          try {
+            ok = document.execCommand('copy');
+          } catch (_) {}
+          ta2.remove();
+          if (ok) return toast('copied');
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(
+              function () {
+                toast('copied');
+              },
+              function () {
+                toast('clipboard refused');
+              }
+            );
+          } else toast('clipboard refused');
+        }
+        copyOne.addEventListener('click', function (e) {
+          e.preventDefault();
+          copyOut(window.seanceMobile.copyText(false));
+          clearSelection();
+        });
+        copyAll.addEventListener('click', function (e) {
+          e.preventDefault();
+          copyOut(window.seanceMobile.copyText(true));
+          clearSelection();
+        });
+        copyJump.addEventListener('click', function (e) {
+          e.preventDefault();
+          clearSelection();
+          if (!window.seanceMobile.jumpPrompt()) toast('no pane focused — tap a terminal first');
+        });
+        handles.forEach(function (h, i) {
+          h.addEventListener('pointerdown', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            try {
+              h.setPointerCapture(e.pointerId);
+            } catch (_) {}
+            h._drag = true;
+          });
+          h.addEventListener('pointermove', function (e) {
+            if (!h._drag) return;
+            var j = window.seanceMobile.selectDrag(i === 1, e.clientX, e.clientY);
+            if (j) placeSelection(j);
+          });
+          h.addEventListener('pointerup', function () {
+            h._drag = false;
+          });
+        });
+        document.addEventListener(
+          'pointerdown',
+          function (e) {
+            if (copyBar.hidden) return;
+            var t = e.target;
+            if (t.closest && (t.closest('#m-copy') || t.closest('.m-handle'))) return;
+            clearSelection();
+          },
+          true
+        );
+
         // ── touch gestures on the panes ───────────────────────────────────
         // Axis is locked once, on the first ~10px of travel, and never
         // revisited for that gesture — otherwise a drifting vertical drag
@@ -1126,6 +1467,63 @@
           else openKb();
         });
 
+        // ── pinch for font size ──────────────────────────────────────────
+        // Two fingers on the terminal set this phone's font size (saved on
+        // the phone only); a badge shows the size and the columns it fits.
+        var fontBadge = mk('div', 'm-font');
+        fontBadge.hidden = true;
+        var fontBig = mk('div', null, 'm-font-big');
+        var fontSub = mk('div', null, 'm-font-sub');
+        fontBadge.appendChild(fontBig);
+        fontBadge.appendChild(fontSub);
+        body.appendChild(fontBadge);
+        var pinch = null;
+        var fontHide = 0;
+        function spread(e) {
+          var a = e.touches[0];
+          var b = e.touches[1];
+          return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+        }
+        tiles.addEventListener(
+          'touchstart',
+          function (e) {
+            if (e.touches.length !== 2 || !mobile() || !window.seanceMobile.fontPx) return;
+            pinch = { d0: spread(e), px0: window.seanceMobile.fontPx() };
+          },
+          { passive: true }
+        );
+        tiles.addEventListener(
+          'touchmove',
+          function (e) {
+            if (!pinch || e.touches.length !== 2) return;
+            if (e.cancelable) e.preventDefault();
+            var j = window.seanceMobile.setFont(pinch.px0, spread(e) / pinch.d0);
+            if (!j) return;
+            var r = JSON.parse(j);
+            fontBig.innerHTML = '<small>A</small>A <b>' + r.px + ' px</b>';
+            fontSub.textContent = r.cols + ' columns · this phone only';
+            clearTimeout(fontHide);
+            fontBadge.hidden = false;
+          },
+          { passive: false }
+        );
+        function pinchDone(e) {
+          if (!pinch || e.touches.length >= 2) return;
+          pinch = null;
+          window.seanceMobile.pinchEnd();
+          fontHide = setTimeout(function () {
+            fontBadge.hidden = true;
+          }, 900);
+        }
+        // On the document: a rebuild mid-pinch detaches the canvas the fingers
+        // started on, and its touchend never reaches the tiles.
+        document.addEventListener('touchend', pinchDone);
+        document.addEventListener('touchcancel', pinchDone);
+        // iOS Safari zooms the page on a pinch whatever the viewport says.
+        document.addEventListener('gesturestart', function (e) {
+          if (e.target.closest && e.target.closest('#tiles')) e.preventDefault();
+        });
+
         tiles.addEventListener(
           'touchstart',
           function (e) {
@@ -1140,8 +1538,20 @@
               lastY: t.clientY,
               t0: Date.now(),
               axis: null,
+              held: false,
               slug: slugAt(e.target),
             };
+            var gesture = g;
+            if (gesture.slug && window.seanceMobile && window.seanceMobile.selectLine) {
+              gesture.hold = setTimeout(function () {
+                if (g !== gesture || gesture.axis) return;
+                var j = window.seanceMobile.selectLine(gesture.slug, gesture.x0, gesture.y0);
+                if (!j) return;
+                gesture.held = true;
+                placeSelection(j);
+                if (navigator.vibrate) navigator.vibrate(10);
+              }, 450);
+            }
           },
           { passive: true }
         );
@@ -1153,9 +1563,14 @@
             var t = e.touches[0];
             var dx = t.clientX - g.x0;
             var dy = t.clientY - g.y0;
+            if (g.held) {
+              if (e.cancelable) e.preventDefault();
+              return;
+            }
             if (!g.axis) {
               if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
               g.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+              clearTimeout(g.hold);
             }
             if (g.axis !== 'y') {
               // Horizontal: swallow it so the page doesn't rubber-band while
@@ -1181,6 +1596,11 @@
             if (!g) return;
             var gesture = g;
             g = null;
+            clearTimeout(gesture.hold);
+            if (gesture.held) {
+              if (e.cancelable) e.preventDefault(); // no click → no keyboard
+              return;
+            }
             if (!mobile() || !window.seanceMobile) return;
             var t = e.changedTouches && e.changedTouches[0];
             if (!t) return;
@@ -1202,9 +1622,10 @@
             if (Math.abs(dx) < 60) return;
             window.seanceMobile.cycle(dx < 0 ? 1 : -1); // left = forward
           },
-          { passive: true }
+          { passive: false }
         );
         tiles.addEventListener('touchcancel', function () {
+          if (g) clearTimeout(g.hold);
           g = null;
         }, { passive: true });
 
