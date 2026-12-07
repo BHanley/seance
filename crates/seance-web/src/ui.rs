@@ -1163,9 +1163,7 @@ impl Chrome {
         let doc = self.doc.clone();
         let strip = mk(&doc, "div", "ql-strip")?;
         let head = mk(&doc, "div", "ql-head")?;
-        head.append_child(
-            text_el(&doc, "span", "ql-title", "── vita quicklaunch ──")?.unchecked_ref(),
-        )?;
+        head.append_child(text_el(&doc, "span", "ql-title", "── launch ──")?.unchecked_ref())?;
         let add = text_el(&doc, "button", "ql-add", "+")?;
         add.set_attribute("title", "add quicklaunch entry")?;
         head.append_child(&add)?;
@@ -2479,7 +2477,7 @@ fn ql_open_editor(
     };
 
     // Built in DOM order: name, hint, cwd, command (native layout).
-    let Some(name_in) = field("name", "vita", &seed.name) else {
+    let Some(name_in) = field("name", "name", &seed.name) else {
         return;
     };
     let Ok(hint) = text_el(doc, "div", "ql-hint hidden", "") else {
@@ -2487,7 +2485,7 @@ fn ql_open_editor(
     };
     let _ = card.append_child(&hint);
     let (Some(cwd_in), Some(cmd_in)) = (
-        field("cwd", "~/work/vita", seed.cwd.as_deref().unwrap_or("")),
+        field("cwd", "~/work/project", seed.cwd.as_deref().unwrap_or("")),
         field(
             "command",
             "claude (empty = plain shell)",

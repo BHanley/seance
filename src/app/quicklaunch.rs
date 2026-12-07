@@ -280,8 +280,8 @@ impl SeanceApp {
                     .default_value(initial)
             })
         };
-        let name = field(window, cx, "vita", name0);
-        let cwd = field(window, cx, "~/work/vita", cwd0);
+        let name = field(window, cx, "name", name0);
+        let cwd = field(window, cx, "~/work/project", cwd0);
         let command = field(window, cx, "claude (empty = plain shell)", cmd0);
         // Enter in any field commits; Blur is ignored (cancel is Esc / button).
         for input in [&name, &cwd, &command] {
