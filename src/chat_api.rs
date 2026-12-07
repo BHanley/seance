@@ -257,6 +257,14 @@ pub struct Thread {
     /// As [`CircleRow::waiting`].
     #[serde(default)]
     pub waiting: bool,
+    /// agy's quota, in the same shape as `usage`; sent only when asked for
+    /// (agy picked in the composer) and where the hub has agy.
+    #[serde(default)]
+    pub agy_usage: Option<Usage>,
+    /// Tokens the circle's last agy turn read: agy gives no window size, so
+    /// this stands for its context. None before the circle's first agy turn.
+    #[serde(default)]
+    pub agy_ctx: Option<u64>,
 }
 
 /// One `/api/search` result: a message, and the circle it is in.
@@ -528,10 +536,15 @@ pub fn circles() -> Result<Circles> {
     get("/api/circles", REQUEST_SECS)
 }
 
-/// The circle's thread; with `after`, only the messages past that id.
-pub fn thread(ws: &str, after: Option<i64>) -> Result<Thread> {
+/// The circle's thread; with `after`, only the messages past that id; with
+/// `agy`, agy's usage too.
+pub fn thread(ws: &str, after: Option<i64>, agy: bool) -> Result<Thread> {
     let after = after.map_or(String::new(), |id| format!("&after={id}"));
-    get(&format!("/api/thread?ws={}{after}", enc(ws)), REQUEST_SECS)
+    let agy = if agy { "&agy=1" } else { "" };
+    get(
+        &format!("/api/thread?ws={}{after}{agy}", enc(ws)),
+        REQUEST_SECS,
+    )
 }
 
 pub fn progress(ws: &str) -> Result<Progress> {
@@ -1005,6 +1018,24 @@ mod tests {
         assert_eq!(t.usage, Some(Usage::default()));
         assert_eq!(t.messages[0].from, "me");
         assert_eq!(t.messages[0].image, None);
+    }
+
+    #[test]
+    fn thread_carries_agys_usage_when_asked() {
+        let t: Thread = serde_json::from_str(
+            r#"{"messages":[],"usage":{},"context":12,
+            "agy_usage":{"five_hour":{"used":4,"resets":1796702856000},"seven_day":{"used":2,"resets":null}},
+            "agy_ctx":46980}"#,
+        )
+        .unwrap();
+        let u = t.agy_usage.unwrap();
+        assert_eq!(u.five_hour.unwrap().resets, Some(1_796_702_856_000));
+        assert_eq!(u.seven_day.unwrap().used, 2.);
+        assert_eq!(t.agy_ctx, Some(46_980));
+        // An older hub, or agy not picked: neither field.
+        let t: Thread =
+            serde_json::from_str(r#"{"messages":[],"agy_usage":null,"agy_ctx":null}"#).unwrap();
+        assert_eq!((t.agy_usage, t.agy_ctx), (None, None));
     }
 
     #[test]
