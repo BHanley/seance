@@ -342,7 +342,7 @@ pub(crate) fn ensure_trailing_newline(s: &str) {
 }
 
 // ---------------------------------------------------------------------------
-// Event-driven wait wake + boot clear + phone/export/prompts
+// Event-driven wait wake + boot clear + export/prompts
 // ---------------------------------------------------------------------------
 
 /// Background: subscribe to the event bus and poke `tx` when something changes

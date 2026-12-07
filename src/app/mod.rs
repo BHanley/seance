@@ -402,7 +402,7 @@ pub struct SeanceApp {
     new_menu: Option<gpui::Point<gpui::Pixels>>,
     /// The New circle dialog (see `new_circle`).
     new_circle: new_circle::NewCircleUi,
-    /// Render-safe cache of daemon-side files (pad sidecars, phone binds,
+    /// Render-safe cache of daemon-side files (pad sidecars,
     /// prompt library) — refreshed by a ~2s background loop.
     remote_cache: Arc<crate::remote_cache::RemoteCache>,
     /// The daemon told us why it won't talk to us (version gate, policy) —
