@@ -304,6 +304,8 @@ pub(super) struct Dialog {
     mine: Mine,
     hits: Option<Vec<Issue>>,
     picked: Option<Issue>,
+    /// A week item handed to a new circle: its first message.
+    brief: Option<String>,
 }
 
 /// Chords the dialog keeps from the app behind it (new pane, kill pane, next
@@ -370,6 +372,7 @@ impl SeanceApp {
             mine: Mine::Loading,
             hits: None,
             picked: None,
+            brief: None,
         });
         self.new_circle.gen += 1;
         let g = self.new_circle.gen;
@@ -387,6 +390,23 @@ impl SeanceApp {
         })
         .detach();
         cx.notify();
+    }
+
+    /// The dialog for a week item: named after it, its brief sent once
+    /// the circle's Claude is up.
+    pub(super) fn open_new_circle_for(
+        &mut self,
+        title: &str,
+        brief: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_new_circle_dialog(window, cx);
+        if let Some(d) = self.new_circle.dlg.as_mut() {
+            d.name
+                .update(cx, |i, cx| i.set_value(name_from_title(title), window, cx));
+            d.brief = Some(brief);
+        }
     }
 
     /// Esc anywhere, P and W on the first step. True when the key was spent.
@@ -590,8 +610,13 @@ impl SeanceApp {
         cx.defer_in(window, |this, window, cx| {
             this.restore_keyboard_focus(window, cx)
         });
-        if let (Some(issue), true, true) = (d.picked, kind == Kind::Work, sends) {
-            let text = first_message(&issue.url);
+        let issue = d.picked.filter(|_| kind == Kind::Work);
+        let text = [d.brief, issue.map(|i| first_message(&i.url))]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        if sends && !text.is_empty() {
             // The hub refuses until it lists a pane in the circle: try again
             // while it refuses. Any other failure (no answer, a timeout) may
             // have been delivered, so it is not repeated.
@@ -875,6 +900,11 @@ impl SeanceApp {
                     .get(&into)
                     .map(|s| s.name.clone())
                     .unwrap_or_default();
+                if let Some(b) = &d.brief {
+                    body = body
+                        .child(div().text_sm().child("First message"))
+                        .child(faint(b.clone().into()));
+                }
                 body = body
                     .child(div().text_sm().child("Name"))
                     .child(Input::new(&d.name));

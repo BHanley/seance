@@ -171,19 +171,43 @@ const PR_ICON: [&str; 11] = [
     ".....#dddd#.....",
 ];
 
+/// The "This week" row's calendar, in [`PR_ICON`]'s palette; `r` marks today.
+const CAL_ICON: [&str; 11] = [
+    "..#......#..",
+    "############",
+    "#dddddddddd#",
+    "#llllllllll#",
+    "#ldldldldll#",
+    "#llllllllll#",
+    "#ldldlrrdll#",
+    "#lllllrrlll#",
+    "#ldldldldll#",
+    "#llllllllll#",
+    "############",
+];
+
 /// [`PR_ICON`] as `cell`-point squares, drawn like the creatures.
 pub(super) fn render_pr_icon(cell: f32) -> AnyElement {
+    render_amber_icon(&PR_ICON, cell)
+}
+
+pub(super) fn render_cal_icon(cell: f32) -> AnyElement {
+    render_amber_icon(&CAL_ICON, cell)
+}
+
+fn render_amber_icon(rows: &[&str], cell: f32) -> AnyElement {
     div()
         .flex_none()
         .flex()
         .flex_col()
-        .children(PR_ICON.iter().map(|row| {
+        .children(rows.iter().map(|row| {
             div().flex().children(row.chars().map(|c| {
                 let d = div().flex_none().size(px(cell));
                 match c {
                     '#' => d.bg(rgb(0xe8a23a)),
                     'd' => d.bg(rgb(0xa8661c)),
                     'l' => d.bg(rgb(0xf4dca6)),
+                    'r' => d.bg(rgb(0xd9534f)),
                     _ => d,
                 }
             }))

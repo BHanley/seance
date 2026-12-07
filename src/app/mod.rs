@@ -2071,7 +2071,7 @@ impl SeanceApp {
                 cx.stop_propagation();
                 return;
             }
-            if self.new_menu.is_some() {
+            if self.new_menu.is_some() || self.chat_close_week_menu() {
                 self.new_menu = None;
                 cx.notify();
                 cx.stop_propagation();

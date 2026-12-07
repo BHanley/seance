@@ -413,6 +413,88 @@ struct Poll {
     v: u64,
 }
 
+/// The week list (`GET /api/week`): open items only, by section. `ok` false
+/// means the hub that holds it could not be reached.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Week {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub week_of: String,
+    #[serde(default)]
+    pub updated: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub open: u32,
+    #[serde(default)]
+    pub today: u32,
+    #[serde(default)]
+    pub sections: Vec<WeekSection>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct WeekSection {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub items: Vec<WeekItem>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct WeekItem {
+    pub key: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub when: Option<String>,
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub links: Vec<WeekLink>,
+    /// The server's pick of circle for Handle it, when one clearly matches.
+    #[serde(default)]
+    pub circle: Option<String>,
+    #[serde(default)]
+    pub who: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub project: Option<String>,
+    #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default)]
+    pub meeting: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct WeekLink {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub url: String,
+}
+
+impl WeekItem {
+    /// What Handle it sends, and the New circle dialog's first message:
+    /// title, then text, then each link as "text: url".
+    pub fn brief(&self) -> String {
+        let mut lines = vec![self.title.clone()];
+        if !self.text.is_empty() {
+            lines.push(self.text.clone());
+        }
+        lines.extend(self.links.iter().map(|l| format!("{}: {}", l.text, l.url)));
+        lines.join("\n")
+    }
+}
+
 /// The Invoke URL: the env var wins, then the first non-empty line of the
 /// config file. Empty when neither is set.
 fn resolve_base(env: Option<&str>, file: Option<&str>) -> String {
@@ -738,6 +820,31 @@ pub fn arrange(ws: &str, space: &str) -> Result<()> {
     curl("/api/arrange", 25, Some(&body)).map(|_| ())
 }
 
+pub fn week() -> Result<Week> {
+    get("/api/week", REQUEST_SECS)
+}
+
+/// Done, drop, handle (to `ws`) or decide (`option`, told to `ws`) one item.
+pub fn week_act(key: &str, act: &str, ws: Option<&str>, option: Option<&str>) -> Result<()> {
+    post("/api/week/act", week_act_body(key, act, ws, option))
+}
+
+fn week_act_body(
+    key: &str,
+    act: &str,
+    ws: Option<&str>,
+    option: Option<&str>,
+) -> serde_json::Value {
+    let mut body = serde_json::json!({ "key": key, "act": act });
+    if let Some(ws) = ws {
+        body["ws"] = ws.into();
+    }
+    if let Some(o) = option {
+        body["option"] = o.into();
+    }
+    body
+}
+
 fn post(path: &str, body: serde_json::Value) -> Result<()> {
     curl(path, REQUEST_SECS, Some(&body)).map(|_| ())
 }
@@ -873,6 +980,44 @@ fn size_from_header(b: &[u8]) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_week_parses_and_unavailable_reads_as_not_ok() {
+        let w: Week = serde_json::from_str(
+            r#"{"ok":true,"weekOf":"Dec 7, 2026","updated":"Mon Dec 7, 8:20 AM",
+                "summary":"4 top moves","open":3,"today":1,
+                "sections":[{"id":"decisions","title":"Decisions waiting","items":[
+                  {"key":"q","title":"Leave?","text":"","options":["Yes","No"],
+                   "project":"Org follows","circle":"org-follows","links":[]}]},
+                  {"id":"meetings","title":"Meetings","items":[
+                  {"key":"m","title":"Mon 9:00 · Sync","meeting":true}]}]}"#,
+        )
+        .unwrap();
+        assert!(w.ok);
+        assert_eq!(w.week_of, "Dec 7, 2026");
+        assert_eq!(w.sections[0].items[0].options, ["Yes", "No"]);
+        assert_eq!(
+            w.sections[0].items[0].circle.as_deref(),
+            Some("org-follows")
+        );
+        assert!(w.sections[1].items[0].meeting);
+        let down: Week =
+            serde_json::from_str(r#"{"ok":false,"error":"week unavailable"}"#).unwrap();
+        assert!(!down.ok);
+        assert!(down.sections.is_empty());
+    }
+
+    #[test]
+    fn a_week_act_carries_ws_and_option_only_when_given() {
+        assert_eq!(
+            week_act_body("k", "done", None, None),
+            serde_json::json!({ "key": "k", "act": "done" })
+        );
+        assert_eq!(
+            week_act_body("k", "decide", Some("main"), Some("Yes")),
+            serde_json::json!({ "key": "k", "act": "decide", "ws": "main", "option": "Yes" })
+        );
+    }
 
     #[test]
     fn a_reply_parses_and_is_optional() {

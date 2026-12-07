@@ -37,6 +37,8 @@ use super::views::ViewMode;
 use super::workspaces::banish_arm_live;
 use super::SeanceApp;
 
+mod week;
+
 /// The long-poll waits this long for Invoke to report a change.
 const POLL_SECS: u64 = 25;
 /// After a failed round, wait before trying again.
@@ -48,6 +50,8 @@ const LIST_W: f32 = 300.;
 const LIST_CREW: f32 = 0.62;
 /// Invoke's alerts circle is read-only: nothing to say, no lead to open.
 const ALERTS_WS: &str = "alerts";
+/// A round asks for the week list at most this often.
+const WEEK_EVERY: Duration = Duration::from_secs(60);
 /// A refresh reads this many of the newest messages again, to catch status changes.
 const REFRESH_WINDOW: usize = 20;
 /// A failed read report waits this long before the next try.
@@ -931,6 +935,17 @@ pub(super) struct ChatState {
     moves: Vec<(String, String, Instant)>,
     /// The PR list shows where the thread would.
     prs_open: bool,
+    /// The week list (`chat_api::week`) and whether it shows in the thread's
+    /// place; `week_menu` is the item whose "Hand it to" menu is open, and
+    /// where it was clicked.
+    week: Option<chat_api::Week>,
+    week_open: bool,
+    week_menu: Option<(String, gpui::Point<gpui::Pixels>)>,
+    /// Acted keys and when: kept out of any list fetched before the act
+    /// landed, until a later fetch no longer has them.
+    week_pending: HashMap<String, Instant>,
+    /// When a round last asked for the week; none asks at the next round.
+    week_at: Option<Instant>,
     pub(super) selected: Option<String>,
     threads: HashMap<String, Thread>,
     progress: HashMap<String, Progress>,
@@ -1051,6 +1066,7 @@ impl ChatState {
         self.arrive();
         self.notice = None;
         self.prs_open = false;
+        self.week_open = false;
     }
 
     /// Newest message Invoke has given us for `ws`: a refresh asks only for
@@ -1781,11 +1797,15 @@ impl SeanceApp {
     pub(super) fn start_chat_poll(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| loop {
             let Some(this) = this.upgrade() else { break };
-            let (on, ws, after, agy) = this.update(cx, |app: &mut SeanceApp, _| {
+            let (on, ws, after, agy) = this.update(cx, |app: &mut SeanceApp, cx| {
                 let ws = app.chat.selected.clone();
                 let after = ws.as_deref().and_then(|w| app.chat.refresh_after(w));
                 let agy = ws.as_deref().is_some_and(|w| app.agy_on(w));
-                (app.view.mode == ViewMode::Chat, ws, after, agy)
+                let on = app.view.mode == ViewMode::Chat;
+                if on {
+                    app.chat_week_fetch(cx);
+                }
+                (on, ws, after, agy)
             });
             if !on {
                 cx.background_executor().timer(IDLE).await;
@@ -2001,6 +2021,7 @@ impl SeanceApp {
             self.tasks_popover = None;
         }
         self.chat.prs_open = false;
+        self.chat.week_open = false;
         self.chat.reply = reply_after_select(self.chat.reply.take(), ws);
         // Opening a circle, or clicking the open one, shows its newest message.
         self.chat.arrive();
@@ -2051,6 +2072,11 @@ impl SeanceApp {
             });
         })
         .detach();
+    }
+
+    /// Esc on an open "Hand it to" menu. True when it closed one.
+    pub(super) fn chat_close_week_menu(&mut self) -> bool {
+        self.chat.week_menu.take().is_some()
     }
 
     /// Read the selected circle's whole thread again, so no old status is stale.
@@ -3021,8 +3047,9 @@ impl SeanceApp {
             .unwrap_or(f32::from(window.viewport_size().width) - LIST_W);
         // The marker's margins cancel the thread's gap (`gap_2`, half a rem).
         let marker = marker.map(|(at, below)| (at, below, f32::from(window.rem_size()) * 0.5));
-        let thread = match &self.chat.prs {
-            Some(b) if self.chat.prs_open => self.render_chat_prs(b, cx),
+        let thread = match (&self.chat.prs, &self.chat.week) {
+            (Some(b), _) if self.chat.prs_open => self.render_chat_prs(b, cx),
+            (_, Some(w)) if self.chat.week_open => self.render_chat_week(w, cx),
             _ => self.render_chat_thread(thread_w, marker, cx),
         };
         div()
@@ -3203,6 +3230,9 @@ impl SeanceApp {
         }
         if let Some(b) = self.chat.prs.as_ref().filter(|_| self.chat.hits.is_none()) {
             col = col.child(self.chat_prs_row(b, cx));
+        }
+        if self.chat.hits.is_none() && week::shows(self.chat.week.as_ref()) {
+            col = col.children(self.chat.week.as_ref().map(|w| self.chat_week_row(w, cx)));
         }
         for item in items {
             col = col.child(match item {
@@ -3386,6 +3416,7 @@ impl SeanceApp {
             .hover(|s| s.bg(SeancePalette::surface()))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.chat.prs_open = true;
+                this.chat.week_open = false;
                 cx.notify();
             }))
             // The creatures' slot; 1.5 pt cells (three device pixels on a 2x
@@ -3550,7 +3581,9 @@ impl SeanceApp {
         );
         let drag_slug = c.ws.clone();
         let drag_label = c.name.clone();
-        let on = !self.chat.prs_open && self.chat.selected.as_deref() == Some(c.ws.as_str());
+        let on = !self.chat.prs_open
+            && !self.chat.week_open
+            && self.chat.selected.as_deref() == Some(c.ws.as_str());
         let ws = c.ws.clone();
         let (menu_ws, weak) = (c.ws.clone(), cx.weak_entity());
         let armed = banish_arm_live(self.banish_armed.as_ref(), &c.ws, Instant::now());
