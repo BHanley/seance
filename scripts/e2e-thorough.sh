@@ -49,13 +49,6 @@ else
   pass "last-command soft (hooks may be absent on inject)"
 fi
 
-# --- phone help exists (no network required for --help) ---
-if seance ctl phone --help 2>&1 | rg -q 'no participant|stage|roster'; then
-  pass "phone help (stage card, no claim)"
-else
-  fail "phone help text"
-fi
-
 # --- upgrade once (sessions must survive) ---
 if seance upgrade 2>&1 | tee /tmp/seance-e2e-upgrade.txt | rg -q 'upgraded|ok'; then
   pass "upgrade ok"

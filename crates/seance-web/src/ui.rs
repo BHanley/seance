@@ -59,7 +59,7 @@
 //!    costs a live agent.
 //! 6. **No shelve / pop-out / notes-flip / pad / phone / arm chips** on the pane
 //!    header, and no per-pane sidebar rows — those native affordances need a
-//!    second OS window, the scratchpad drawer or the telegram seam. Pane
+//!    second OS window or the scratchpad drawer. Pane
 //!    identity lives on the tile header, as it does natively.
 //!
 //! # Two update paths
@@ -3282,7 +3282,7 @@ mod tests {
     fn parse_matches_the_native_config_shape() {
         // A legacy "workspace" key must still parse (ignored since 0.9.20).
         let v: Vec<QlEntry> = serde_json::from_str(
-            r#"[{"name":"vita","cwd":"~/work/vita","command":"claude","workspace":"vita"},
+            r#"[{"name":"project","cwd":"~/work/project","command":"claude","workspace":"project"},
                 {"name":"scratch"}]"#,
         )
         .unwrap();

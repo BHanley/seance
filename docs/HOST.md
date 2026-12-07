@@ -1,6 +1,6 @@
 # Host bridge (optional sidebar widgets + launch menus)
 
-Seance can show **host-owned** surfaces without linking vita (or any other app)
+Seance can show **host-owned** surfaces without linking any host app
 as a library. The host is a shell command that prints JSON; seance only paints
 what it printed and runs a select command.
 
@@ -25,8 +25,8 @@ a moment to produce, or you only want it occasionally — it's a menu.
 
 ## Config
 
-`~/.config/seance/host.json` (auto-seeded on first GUI launch if
-`~/work/vita/scripts/seance_host_accounts.py` exists):
+`~/.config/seance/host.json` (nothing is seeded; with no file the surfaces
+are off). Example:
 
 ```json
 {
@@ -35,16 +35,16 @@ a moment to produce, or you only want it occasionally — it's a menu.
       "id": "claude-accounts",
       "title": "claude",
       "poll_secs": 20,
-      "poll_cmd": "python3 ~/work/vita/scripts/seance_host_accounts.py list",
-      "select_cmd": "python3 ~/work/vita/scripts/seance_host_accounts.py select {id}"
+      "poll_cmd": "python3 ~/work/project/scripts/seance_host_accounts.py list",
+      "select_cmd": "python3 ~/work/project/scripts/seance_host_accounts.py select {id}"
     }
   ],
   "menus": [
     {
       "id": "meetings",
       "title": "meeting",
-      "list_cmd": "python3 ~/work/vita/scripts/seance_host_meetings.py list",
-      "select_cmd": "python3 ~/work/vita/scripts/seance_host_meetings.py select {id}",
+      "list_cmd": "python3 ~/work/project/scripts/seance_host_meetings.py list",
+      "select_cmd": "python3 ~/work/project/scripts/seance_host_meetings.py select {id}",
       "empty": "no meetings in the next 7 days"
     }
   ]
@@ -124,25 +124,25 @@ closes on success, and reopening asks again.
 
 ## Widget: Claude accounts
 
-Adapter: `vita/scripts/seance_host_accounts.py` → `claude_accounts.list_accounts` /
-`switch_account` (same store as telegram `claude`).
+Adapter: `host/scripts/seance_host_accounts.py` → `claude_accounts.list_accounts` /
+`switch_account`.
 
 Switching updates `~/.claude/.credentials.json` so **new** Claude processes use
 the account. Running panes keep their existing process identity until restarted.
 
 ## Menu: upcoming meetings
 
-Adapter: `vita/scripts/seance_host_meetings.py` → `vita.meetings.week`.
+Adapter: `host/scripts/seance_host_meetings.py` → the host's meetings list.
 
 `list` prints the next 7 days of real meetings grouped by day. `select` opens a
-circle for the chosen one — a claude pane in the vita repo — and hands back the
+circle for the chosen one — a claude pane in the host's project — and hands back the
 circle's slug so the rail jumps to it. The arming (waiting for the agent's TUI,
 then injecting the meeting's agenda prompt) happens in a detached child, so the
 click returns instantly and the human watches the pane come up and get its
 instructions.
 
 Note what seance does **not** know here: what a meeting is, what an agenda is,
-that vita exists. It ran two commands. The entire workflow — the circle's name,
+which app the host is. It ran two commands. The entire workflow — the circle's name,
 the prompt, the file pane the agent is told to open beside itself — is the
 host's, expressed through `seance ctl`. That is the seam: a host can add a
 workflow to seance without seance learning the workflow.
@@ -171,14 +171,14 @@ the chip to send `off_label`/`off_prompt` to every circle in the mode at once
 
 ### Host-owned state (`state_cmd`)
 
-When the host can enter or leave the mode on its own (vita's AFK is
-entered from the phone, ends on a 4h TTL or with "release" in telegram), the
+When the host can enter or leave the mode on its own (the host's AFK is
+entered from the phone, ends on a 4h TTL or with "release" in the host app), the
 prompt seance sent says nothing about the current state. Give the mode a
 `state_cmd` and the daemon polls it (`src/daemon/modewatch.rs`, every
 `poll_secs`, default 30) and shows exactly what it reports:
 
 ```json
-"state_cmd": "cd /home/zack/work/vita && ./run onthego list",
+"state_cmd": "cd /home/user/work/project && ./run onthego list",
 "state_field": "afk", "poll_secs": 15
 ```
 
@@ -195,13 +195,13 @@ and give it a `state_cmd`. It gets a badge and a chip, but no menu entry.
 
 **Off-only** (0.27): a host-owned mode can still offer the way out — set just
 `off_label` + `off_prompt`. The row menu and the chip then offer "turn off",
-never "turn on". vita's slack one:
+never "turn on". the host's slack one:
 
 ```json
 {"id": "slack", "label": "slack", "poll_secs": 20,
  "off_label": "disconnect slack thread",
  "off_prompt": "disconnect from the cadence slack thread",
- "state_cmd": "python3 /home/zack/work/vita/scripts/seance_host_slack.py list"}
+ "state_cmd": "python3 /home/user/work/project/scripts/seance_host_slack.py list"}
 ```
 
 That script pairs `cadence slack status` (active claims) with running

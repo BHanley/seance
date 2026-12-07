@@ -367,7 +367,7 @@ listed so the absence is legible rather than mysterious.</p>
 <tr><td class="k">ctrl+shift+f</td><td class="d">jump to the last failed shell command</td></tr>
 </table>
 <p class="note">also native-only today: whisper (💬), one-click arm (⚡), the pad
-drawer (▤), the phone/telegram card (☎) and the file-history scrubber. the
+drawer (▤) and the file-history scrubber. the
 notes themselves are not gone — the agent still reads and writes
 <code>$SEANCE_SCRATCHPAD</code>; you just cannot flip a pane over here yet.</p>
 </div>
