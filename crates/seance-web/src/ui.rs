@@ -562,10 +562,18 @@ impl Chrome {
         // Spaces, then the current space's circles (or a filter's matches).
         let filtered = state.rail_filter != RailFilter::All;
         let current = state.current_space();
+        // Phone words: spaces are "groups", circles are "sessions" (CSS shows these only there).
+        list.append_child(text_el(&doc, "div", "side-sec", "groups")?.unchecked_ref())?;
         for sp in &state.subs.spaces.list {
             self.build_space_row(&list, state, sp, !filtered && sp.id == current)?;
         }
         list.append_child(mk(&doc, "div", "pin-rule")?.unchecked_ref())?;
+        let group = state.subs.spaces.list.iter().find(|sp| sp.id == current);
+        let sessions = match group {
+            Some(sp) if !filtered => format!("sessions in {}", sp.name),
+            _ => "sessions".to_string(),
+        };
+        list.append_child(text_el(&doc, "div", "side-sec", &sessions)?.unchecked_ref())?;
 
         let circles = state.visible_workspaces();
         if circles.is_empty() {
@@ -600,8 +608,15 @@ impl Chrome {
         let mark = text_el(&doc, "span", "brand-mark", "✦")?;
         mark.set_attribute("title", "connected guis")?;
         head.append_child(&mark)?;
-        head.append_child(text_el(&doc, "span", "brand-name", "seance")?.unchecked_ref())?;
-        let new_space = text_el(&doc, "button", "brand-new", "+ space")?;
+        let phone = phone_layout();
+        let brand = if phone { "ORB" } else { "seance" };
+        head.append_child(text_el(&doc, "span", "brand-name", brand)?.unchecked_ref())?;
+        let new_space = text_el(
+            &doc,
+            "button",
+            "brand-new",
+            if phone { "+ group" } else { "+ space" },
+        )?;
         new_space.set_attribute("title", "new space")?;
         head.append_child(&new_space)?;
         {
@@ -613,7 +628,12 @@ impl Chrome {
                 }
             })?;
         }
-        let new_ws = text_el(&doc, "button", "brand-new", "+ circle")?;
+        let new_ws = text_el(
+            &doc,
+            "button",
+            "brand-new",
+            if phone { "+ session" } else { "+ circle" },
+        )?;
         new_ws.set_attribute(
             "title",
             "new empty circle in this space (name it immediately)",
@@ -1310,7 +1330,16 @@ impl Chrome {
 
         let footer = mk(&doc, "div", "side-footer")?;
 
-        let summon = text_el(&doc, "button", "foot-summon", "+ summon")?;
+        let summon = text_el(
+            &doc,
+            "button",
+            "foot-summon",
+            if phone_layout() {
+                "+ new terminal"
+            } else {
+                "+ summon"
+            },
+        )?;
         summon.set_attribute(
             "title",
             "new shell pane in this workspace (ctrl+shift+n) — name it right away",

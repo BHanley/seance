@@ -3045,3 +3045,181 @@ body.m-kb-open #m-bar {
     display: none;
   }
 }
+
+/* ── phone main menu: blocks (Hearth and Plain picks, every look) ───────── */
+/* Same variables as the key bar, with Plain's values as the fallback: a look
+   that leaves a variable out gets Plain's, so this works on all five. */
+.side-sec {
+  display: none;
+}
+@media (max-width: 820px), (pointer: coarse) and (hover: none) {
+  body {
+    --mk-bg: var(--on-bg, var(--key-bg, var(--surface)));
+    --mk-key: var(--key-bg, var(--surface));
+    --mk-line: var(--key-line, var(--border-lit));
+    --mk-bbc: var(--key-bbc, var(--key-line, rgba(0, 0, 0, 0.6)));
+    --mk-on: var(--on-fg, var(--flame));
+    --mk-on-line: var(--on-line, var(--flame));
+    --mk-on-bbc: var(--on-bbc, color-mix(in srgb, var(--mk-on-line) 55%, #000));
+    --mk-ground: var(--ground, var(--bg));
+  }
+  #sidebar .side-brand {
+    height: auto;
+    gap: 10px;
+    padding: 12px calc(66px + env(safe-area-inset-right)) 12px 14px;
+    background: var(--surface);
+    border-bottom: 3px solid var(--border);
+    box-shadow: 0 2px 0 var(--mk-bbc);
+  }
+  #sidebar .brand-mark {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: 0;
+    font-size: 0;
+    background: var(--flame);
+    box-shadow: inset -3px -3px 0 var(--mk-on-bbc);
+  }
+  #sidebar .brand-name {
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+  }
+  #sidebar .brand-new,
+  body.m-nav-open #m-nav {
+    height: 36px;
+    padding: 0 12px;
+    background: var(--mk-key);
+    color: var(--key-fg, var(--text-dim));
+    border: 2px solid var(--mk-line);
+    border-bottom: 5px solid var(--mk-bbc);
+    border-radius: var(--key-r, 0);
+    box-shadow: none;
+    font: 600 13px var(--mono);
+  }
+  body.m-nav-open #m-nav {
+    width: 44px;
+    padding: 0;
+    font-size: 18px;
+  }
+  #sidebar .side-sec {
+    display: block;
+    padding: 14px 16px 6px;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  #sidebar .ws-list {
+    gap: 0;
+    padding: 0;
+  }
+  #sidebar .pin-rule,
+  #sidebar .ql-strip,
+  #sidebar .ws-banish,
+  #sidebar .ws-row .ws-preview {
+    display: none;
+  }
+  #sidebar .space-row,
+  #sidebar .ws-row {
+    margin: 0 10px 4px;
+    background: var(--mk-ground);
+    border: 2px solid var(--border);
+    color: var(--text-dim);
+    font-size: 15px;
+  }
+  #sidebar .space-row {
+    height: 46px;
+    padding: 0 12px;
+  }
+  #sidebar .ws-main {
+    height: 42px;
+    padding: 0 12px;
+    border-left: 0;
+    background: none;
+  }
+  #sidebar .ws-row.in-mode .ws-main {
+    border-left: 3px solid var(--violet);
+  }
+  #sidebar .space-row.current,
+  #sidebar .ws-row.selected {
+    background: var(--mk-bg);
+    border-color: var(--mk-on-line);
+    border-bottom: 5px solid var(--mk-on-bbc);
+    color: var(--mk-on);
+  }
+  #sidebar .ws-row .ws-name,
+  #sidebar .ws-row.selected .ws-name {
+    font-size: 15px;
+    color: inherit;
+  }
+  #sidebar .ws-row.needs:not(.selected) .ws-name {
+    color: var(--violet);
+  }
+  #sidebar .fold-dot:empty {
+    display: none;
+  }
+  #sidebar .space-default {
+    margin-right: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  #sidebar .fold-count,
+  #sidebar .ws-count,
+  #sidebar .ws-stat {
+    width: auto;
+    font-size: 13px;
+    color: var(--text-faint);
+  }
+  #sidebar .ws-count {
+    margin-left: 6px;
+  }
+  #sidebar .space-row.current .fold-count,
+  #sidebar .ws-row.selected .ws-stat,
+  #sidebar .ws-row.selected .ws-count {
+    color: var(--mk-on);
+    opacity: 0.7;
+  }
+  #sidebar .ws-stat i {
+    display: none;
+  }
+  #sidebar .ws-glyph {
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    font-size: 0;
+    background: var(--text-faint);
+    animation: none;
+  }
+  #sidebar .ws-glyph.selected {
+    background: var(--mk-on);
+  }
+  #sidebar .ws-glyph.working {
+    background: var(--flame);
+  }
+  #sidebar .ws-glyph.needs {
+    background: var(--violet);
+  }
+  #sidebar .side-footer {
+    gap: 8px;
+    padding: 12px 10px calc(12px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 3px solid var(--border);
+  }
+  #sidebar .foot-summon,
+  #sidebar .foot-btn {
+    height: 44px;
+    padding: 0 16px;
+    background: var(--mk-key);
+    color: var(--key-fg, var(--text-dim));
+    border: 2px solid var(--mk-line);
+    border-bottom: 5px solid var(--mk-bbc);
+    border-radius: var(--key-r, 0);
+    font: 600 13px var(--mono);
+  }
+  #sidebar .foot-summon {
+    color: var(--mk-on);
+    border-color: var(--mk-on-line);
+    border-bottom-color: var(--mk-on-bbc);
+  }
+}
