@@ -1941,6 +1941,68 @@ fn move_targets<'a>(
         .collect()
 }
 
+/// The row atop the list that holds the pinned icons side by side.
+fn pinned_row() -> gpui::Div {
+    div()
+        .flex_none()
+        .px_1()
+        .py_1()
+        .flex()
+        .items_center()
+        .gap_1()
+}
+
+/// One pinned icon: its view's old title and summary as the tooltip, its
+/// count beside it, and the selected row's look while its view is open.
+pub(super) fn pinned_icon(
+    id: &'static str,
+    on: bool,
+    icon: AnyElement,
+    badge: gpui::Div,
+    hint: String,
+) -> gpui::Stateful<gpui::Div> {
+    let me = row_plate(crate::theme::active());
+    div()
+        .id(id)
+        .flex_none()
+        .px_2()
+        .py_1p5()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .cursor_pointer()
+        .relative()
+        .when(on, |d| {
+            d.bg(selected_row_bg(me)).children(selected_row_bar(me))
+        })
+        .hover(|s| s.bg(SeancePalette::surface()))
+        .tooltip(tip_s(hint))
+        .child(icon)
+        .child(
+            badge
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_1()
+                .text_xs()
+                .text_color(SeancePalette::text_dim()),
+        )
+}
+
+/// "PRs in flight" as its pinned icon; the red dot when checks fail.
+fn prs_icon(b: &chat_api::PrBoard, snip: String, on: bool) -> gpui::Stateful<gpui::Div> {
+    // 2 pt cells, as the calendar's: the icon stands alone now.
+    pinned_icon(
+        "chat-prs-row",
+        on,
+        super::sprite::render_pr_icon(2.),
+        div()
+            .when(b.bad > 0, |d| d.child(pr_dot("bad")))
+            .child(b.total.to_string()),
+        format!("PRs in flight · {snip}"),
+    )
+}
+
 /// A PR's checks as the phone's dot: red failing, amber running, green
 /// passed, gray none.
 fn pr_dot(state: &str) -> gpui::Div {
@@ -3681,11 +3743,16 @@ impl SeanceApp {
                 col = col.child(self.chat_hit_row(h, cx));
             }
         }
-        if let Some(b) = self.chat.prs.as_ref().filter(|_| self.chat.hits.is_none()) {
-            col = col.child(self.chat_prs_row(b, cx));
-        }
-        if self.chat.hits.is_none() && week::shows(self.chat.week.as_ref()) {
-            col = col.children(self.chat.week.as_ref().map(|w| self.chat_week_row(w, cx)));
+        // PRs in flight and This week, side by side as icons; no row when
+        // neither shows.
+        let prs = (self.chat.prs.as_ref())
+            .filter(|_| self.chat.hits.is_none())
+            .map(|b| self.chat_prs_row(b, cx));
+        let wk = (self.chat.week.as_ref())
+            .filter(|_| self.chat.hits.is_none() && week::shows(self.chat.week.as_ref()))
+            .map(|w| self.chat_week_row(w, cx));
+        if prs.is_some() || wk.is_some() {
+            col = col.child(pinned_row().children(prs).children(wk));
         }
         for item in items {
             col = col.child(match item {
@@ -3945,68 +4012,12 @@ impl SeanceApp {
         if b.bad > 0 {
             snip.push_str(&format!(" · {} failing checks", b.bad));
         }
-        let me = row_plate(crate::theme::active());
-        div()
-            .id("chat-prs-row")
-            .flex_none()
-            .px_3()
-            .py_2()
-            .flex()
-            .items_center()
-            .gap_3()
-            .cursor_pointer()
-            .relative()
-            .when(self.chat.prs_open, |d| {
-                d.bg(selected_row_bg(me)).children(selected_row_bar(me))
-            })
-            .hover(|s| s.bg(SeancePalette::surface()))
+        prs_icon(b, snip, self.chat.prs_open)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.chat.prs_open = true;
                 this.chat.week_open = false;
                 cx.notify();
             }))
-            // The creatures' slot; 1.5 pt cells (three device pixels on a 2x
-            // screen) keep it crisp a size down from theirs.
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(30.))
-                    .flex()
-                    .justify_center()
-                    .child(super::sprite::render_pr_icon(1.5)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_sm()
-                            .text_color(SeancePalette::text())
-                            .child("PRs in flight"),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_xs()
-                            .text_color(SeancePalette::text_faint())
-                            .child(snip),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .text_xs()
-                    .text_color(SeancePalette::text_dim())
-                    .when(b.bad > 0, |d| d.child(pr_dot("bad")))
-                    .child(b.total.to_string()),
-            )
             .into_any_element()
     }
 
