@@ -375,7 +375,13 @@ impl Engine {
                 .pane_woke_at
                 .get(&slug)
                 .is_some_and(|t| now.saturating_sub(*t) < WAKE_SETTLE_MS);
-            if starting && look.activity != Activity::Idle {
+            // A delivery already in flight still gets judged: skipping its busy
+            // frames hid the proof it landed, so it was re-pasted after the
+            // turn (a woken pane got its task twice, 2026-12-08).
+            if starting
+                && look.activity != Activity::Idle
+                && !self.send_queue.inflight.contains_key(&slug)
+            {
                 continue;
             }
             changed |= self.pump_pane(idx, &slug, look, now);
@@ -537,6 +543,15 @@ impl Engine {
     }
 
     fn advance_inflight(&mut self, idx: usize, slug: &str, now_look: Look, now: u64) -> bool {
+        // The task is already finished (or failed): it landed, whatever the screen says.
+        let finished = match self.send_queue.inflight.get(slug).map(|f| &f.what) {
+            Some(Payload::Task(tid)) => self.tasks.get(tid).is_some_and(|t| t.status != "open"),
+            _ => false,
+        };
+        if finished {
+            self.finish_delivery(slug, "finished");
+            return true;
+        }
         let Some(f) = self.send_queue.inflight.get_mut(slug) else {
             return false;
         };
