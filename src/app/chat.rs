@@ -1640,14 +1640,14 @@ fn move_targets<'a>(
         .collect()
 }
 
-/// The row atop the list that holds the pinned icons side by side. The cells
-/// pad themselves as circle rows do, so the row adds no inset of its own.
+/// The row atop the list that holds the pinned buttons: they share its width,
+/// at the search row's inset, and one alone takes all of it.
 fn pinned_row() -> gpui::Div {
-    div().flex_none().flex().items_center().gap_1()
+    div().flex_none().flex().gap_1().px_2().pb_2()
 }
 
-/// One pinned icon: its view's old title and summary as the tooltip, its
-/// count beside it, and the selected row's look while its view is open.
+/// One pinned button, plated as the "+" and lit as the bell while its view is
+/// open: its icon and count centred, the old title and summary as the tooltip.
 pub(super) fn pinned_icon(
     id: &'static str,
     on: bool,
@@ -1655,21 +1655,28 @@ pub(super) fn pinned_icon(
     badge: gpui::Div,
     hint: String,
 ) -> gpui::Stateful<gpui::Div> {
-    let me = row_plate(crate::theme::active());
     div()
         .id(id)
-        .flex_none()
-        .px_3()
-        .py_2()
+        .flex_1()
+        .py_1p5()
         .flex()
         .items_center()
+        .justify_center()
         .gap_1p5()
-        .cursor_pointer()
-        .relative()
-        .when(on, |d| {
-            d.bg(selected_row_bg(me)).children(selected_row_bar(me))
+        .rounded_md()
+        .border_1()
+        .border_color(if on {
+            SeancePalette::flame()
+        } else {
+            SeancePalette::border()
         })
-        .hover(|s| s.bg(SeancePalette::surface()))
+        .bg(if on {
+            SeancePalette::flame_dim().opacity(0.35)
+        } else {
+            SeancePalette::surface()
+        })
+        .cursor_pointer()
+        .hover(|s| s.border_color(SeancePalette::flame_dim()))
         .tooltip(tip_s(hint))
         .child(icon)
         .child(
