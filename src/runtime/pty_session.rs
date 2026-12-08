@@ -1063,6 +1063,60 @@ struct SearchCache {
     all: Vec<(i32, usize, usize)>,
 }
 
+/// Between writes that follow a paste the PTY couldn't take at once: the
+/// delayed Enter must still reach the TUI as its own read, not part of it.
+const AFTER_BACKLOG: Duration = Duration::from_millis(180);
+
+/// Input the PTY had no room for yet, in order, one entry per write.
+///
+/// The master is non-blocking and macOS buffers about 1 KB of input, so a long
+/// paste into a slow reader lands in pieces; `write_all` dropped the tail,
+/// end-of-paste marker included, and the TUI then swallowed every later key.
+#[derive(Default)]
+struct Pending {
+    writes: std::collections::VecDeque<Vec<u8>>,
+    backed_up: bool,
+    hold: Option<std::time::Instant>,
+}
+
+impl Pending {
+    /// Waiting on the PTY to have room (not on the clock).
+    fn wants_room(&self) -> bool {
+        self.hold.is_none() && !self.writes.is_empty()
+    }
+
+    fn flush(&mut self, w: &mut impl Write, now: std::time::Instant) {
+        if self.hold.is_some_and(|until| now < until) {
+            return;
+        }
+        self.hold = None;
+        while let Some(front) = self.writes.front_mut() {
+            match w.write(front) {
+                Ok(n) if n > 0 && n < front.len() => {
+                    front.drain(..n);
+                    self.backed_up = true;
+                }
+                Ok(n) if n > 0 => {
+                    self.writes.pop_front();
+                    if self.backed_up {
+                        // Stays set until a write finds nothing queued behind.
+                        self.backed_up = !self.writes.is_empty();
+                        self.hold = Some(now + AFTER_BACKLOG);
+                        return;
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    self.backed_up = true;
+                    return;
+                }
+                // The PTY is gone: nothing will ever take the rest.
+                _ => self.writes.clear(),
+            }
+        }
+    }
+}
+
 fn io_loop(
     mut master: File,
     master_fd_slot: Arc<Mutex<Option<RawFd>>>,
@@ -1087,6 +1141,7 @@ fn io_loop(
     // Once the master EOFs/errors we stop polling it (a HUP'd fd would spin
     // the poll loop); the loop stays alive on the wake pipe for Shutdown.
     let mut master_open = true;
+    let mut pending = Pending::default();
 
     loop {
         // Prefer control messages (esp. handoff Shutdown) over PTY reads so
@@ -1094,7 +1149,8 @@ fn io_loop(
         loop {
             match io_rx.try_recv() {
                 Ok(IoMsg::Write(bytes)) => {
-                    let _ = master.write_all(&bytes);
+                    pending.writes.push_back(bytes);
+                    pending.flush(&mut master, std::time::Instant::now());
                 }
                 Ok(IoMsg::Resize { cols: c, rows: r }) => {
                     *cols.lock().unwrap() = c;
@@ -1143,6 +1199,8 @@ fn io_loop(
                 }
             }
         }
+
+        pending.flush(&mut master, std::time::Instant::now());
 
         // Non-blocking read from PTY.
         if master_open {
@@ -1233,13 +1291,21 @@ fn io_loop(
             },
             libc::pollfd {
                 fd: master.as_raw_fd(),
-                events: libc::POLLIN,
+                events: if pending.wants_room() {
+                    libc::POLLIN | libc::POLLOUT
+                } else {
+                    libc::POLLIN
+                },
                 revents: 0,
             },
         ];
         let nfds = if master_open { 2 } else { 1 };
+        let wait_ms = pending.hold.map_or(250, |until| {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            (left.as_millis() as i32 + 1).min(250)
+        });
         unsafe {
-            libc::poll(fds.as_mut_ptr(), nfds as libc::nfds_t, 250);
+            libc::poll(fds.as_mut_ptr(), nfds as libc::nfds_t, wait_ms);
         }
         if fds[0].revents & libc::POLLIN != 0 {
             // Drain all pending pokes — one wake serves any number of sends.
@@ -1569,6 +1635,42 @@ fn indexed_fallback(pal: &TermColors, idx: usize, dim: bool) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn input_the_pty_has_no_room_for_is_kept_and_enter_stays_apart() {
+        // Takes `1` bytes, then is full until "drained"; records each write.
+        struct Tight(Vec<Vec<u8>>, usize);
+        impl std::io::Write for Tight {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                if self.1 == 0 {
+                    return Err(std::io::ErrorKind::WouldBlock.into());
+                }
+                let n = b.len().min(self.1);
+                self.1 -= n;
+                self.0.push(b[..n].to_vec());
+                Ok(n)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let paste = b"\x1b[200~long paste\x1b[201~".to_vec();
+        let mut w = Tight(Vec::new(), 4);
+        let mut p = super::Pending::default();
+        p.writes.push_back(paste.clone());
+        p.writes.push_back(b"\r".to_vec());
+        let mut now = std::time::Instant::now();
+        while p.hold.is_none() {
+            p.flush(&mut w, now);
+            w.1 = 4;
+        }
+        assert_eq!(w.0.concat(), paste, "whole, and no Enter yet");
+        p.flush(&mut w, now);
+        assert_eq!(w.0.concat(), paste, "still holding");
+        now += super::AFTER_BACKLOG;
+        p.flush(&mut w, now);
+        assert_eq!(w.0.last().unwrap(), b"\r");
+    }
+
     use super::*;
 
     /// A live session on a command that just sits there. Spawns a real PTY —
