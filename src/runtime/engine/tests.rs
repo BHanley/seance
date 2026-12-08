@@ -808,6 +808,31 @@ fn stuck_delivery_fails_once_enter_is_spent() {
     });
 }
 
+/// A queued task the pane already finished is delivered, never re-pasted:
+/// a woken pane got its task twice when its busy turn went unjudged
+/// (2026-12-08, five cases on the Mac hub).
+#[test]
+fn finished_task_is_not_repasted() {
+    use seance_core::agent_state::Activity::Idle;
+    with_test_state_dir("pump-finished", || {
+        let scratch = temp_scratch("pump-finished");
+        let (mut eng, _rx) = Engine::bare_for_test(scratch.clone());
+        let w = eng.push_stub_pane("w", "lab");
+        let (tid, _) = eng.queue_task(&w, "next job", "cli");
+        let t0 = now_ms();
+        eng.pump_pane(0, &w, look(Idle, ""), t0);
+        assert!(eng.pump_pane(0, &w, look(Idle, ""), t0 + IDLE_SETTLE_MS));
+        assert_eq!(eng.tasks[&tid].status, "open");
+        eng.tasks.get_mut(&tid).unwrap().status = "done".into();
+        // Long past the confirm window, the screen still looks unchanged.
+        assert!(eng.pump_pane(0, &w, look(Idle, ""), t0 + 60_000));
+        assert!(!eng.send_queue.inflight.contains_key(&w));
+        assert_eq!(eng.tasks[&tid].status, "done");
+        assert_eq!(eng.tasks[&tid].delivery.as_deref(), Some("finished"));
+        let _ = std::fs::remove_dir_all(&scratch);
+    });
+}
+
 /// Two circles the way the 2026-09-29 misroute had them: circle `claude-27`
 /// ("paceline-desk", lead `claude-21`) and a pane that happens to be called
 /// `claude-27` in another circle ("cadence-slack").
