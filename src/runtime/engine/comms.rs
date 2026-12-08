@@ -38,6 +38,17 @@ pub struct Target {
     pub note: Option<String>,
 }
 
+/// What an adopted pane's paste mode is. A daemon that didn't hand it over has
+/// already lost it, so a pane with an agent on screen gets it back (they all use
+/// it). The command alone won't do: some drop to a shell when the agent exits.
+pub(super) fn adopt_bracketed(handed: Option<bool>, command: &str, screen: &str) -> bool {
+    handed.unwrap_or_else(|| {
+        (is_agent_command(command) || command.contains("lead-resume"))
+            && seance_core::agent_state::classify(screen, None).activity
+                != seance_core::agent_state::Activity::Unknown
+    })
+}
+
 fn is_agent_command(command: &str) -> bool {
     let c = command.to_ascii_lowercase();
     ["claude", "codex", "grok"].iter().any(|a| c.contains(a)) || crate::agents::runs_agy(&c)
@@ -668,5 +679,21 @@ impl Engine {
             .and_then(|p| self.circle_of(p))
             .map(|c| self.workspace_label(&c)));
         v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn adopted_agents_keep_bracketed_paste() {
+        use super::adopt_bracketed;
+        let agent = "────────\n❯\n────────\n";
+        let shell = "bash-3.2$ ";
+        assert!(adopt_bracketed(None, "/u/.local/bin/agy --x", agent));
+        assert!(adopt_bracketed(None, "env K=work lead-resume", agent));
+        assert!(!adopt_bracketed(None, "bash -c 'claude; exec bash'", shell));
+        assert!(!adopt_bracketed(None, "bash -l", agent));
+        assert!(adopt_bracketed(Some(true), "bash -l", shell));
+        assert!(!adopt_bracketed(Some(false), "claude", agent));
     }
 }

@@ -44,6 +44,9 @@ pub struct HandoffPane {
     pub title: Option<String>,
     pub text_snapshot: String,
     pub ghost: Option<GhostSnap>,
+    /// Missing from a daemon that predates it.
+    #[serde(default)]
+    pub bracketed_paste: Option<bool>,
     /// Co-presence state (0.9.5+). Missing → default agency.
     #[serde(default)]
     pub agency: Option<crate::agency::AgencySnap>,
