@@ -1640,15 +1640,10 @@ fn move_targets<'a>(
         .collect()
 }
 
-/// The row atop the list that holds the pinned icons side by side.
+/// The row atop the list that holds the pinned icons side by side. The cells
+/// pad themselves as circle rows do, so the row adds no inset of its own.
 fn pinned_row() -> gpui::Div {
-    div()
-        .flex_none()
-        .px_1()
-        .py_1()
-        .flex()
-        .items_center()
-        .gap_1()
+    div().flex_none().flex().items_center().gap_1()
 }
 
 /// One pinned icon: its view's old title and summary as the tooltip, its
@@ -1664,8 +1659,8 @@ pub(super) fn pinned_icon(
     div()
         .id(id)
         .flex_none()
-        .px_2()
-        .py_1p5()
+        .px_3()
+        .py_2()
         .flex()
         .items_center()
         .gap_1p5()
