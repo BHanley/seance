@@ -215,6 +215,9 @@ pub struct AdoptedPty {
     pub rows: u16,
     pub title: Option<String>,
     pub ghost: Option<GhostSnap>,
+    /// The program had bracketed paste on. The new emulator starts blank and
+    /// the program won't ask again, so a paste would type each newline as Enter.
+    pub bracketed_paste: bool,
 }
 
 enum IoMsg {
@@ -366,6 +369,7 @@ impl PtySession {
         set_nonblocking(master_raw)?;
         let cols = adopted.cols.max(2);
         let rows = adopted.rows.max(2);
+        let bracketed_paste = adopted.bracketed_paste;
         let session = Self::from_parts(
             slug,
             adopted.master_fd,
@@ -381,6 +385,10 @@ impl PtySession {
         // but will not repaint until SIGWINCH. Bounce winsize so Claude/etc
         // redraw into the new emulator (otherwise GUI stays black until the
         // human manually resizes a pane).
+        if bracketed_paste {
+            let mut parser: Processor = Processor::new();
+            parser.advance(&mut *session.term.lock(), b"\x1b[?2004h");
+        }
         session.kick_redraw();
         Ok(session)
     }
@@ -578,12 +586,12 @@ impl PtySession {
         self.last_input_origin.lock().unwrap().clone()
     }
 
+    pub fn bracketed_paste_on(&self) -> bool {
+        self.term.lock().mode().contains(TermMode::BRACKETED_PASTE)
+    }
+
     pub fn paste(&self, text: &str) {
-        let bracketed = {
-            let term = self.term.lock();
-            term.mode().contains(TermMode::BRACKETED_PASTE)
-        };
-        if bracketed {
+        if self.bracketed_paste_on() {
             let mut bytes = Vec::with_capacity(text.len() + 12);
             bytes.extend_from_slice(b"\x1b[200~");
             bytes.extend_from_slice(text.replace('\x1b', "").as_bytes());

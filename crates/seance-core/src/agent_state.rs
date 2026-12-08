@@ -922,6 +922,13 @@ mod tests {
             "                    auto · Gemini",
         );
         assert!(composer_holds(&draft, "half typed"));
+        // A long paste still sitting there reads as unsent, so Enter is retried.
+        let unsent = screen(
+            "  Done.",
+            "> [Pasted text #1 +134 lines]",
+            "                    auto · Gemini",
+        );
+        assert!(composer_holds(&unsent, "From the test:\nmore"));
         // The echoed prompt alone is not an input box.
         let ask = format!("{rule}\n> do it\n\nRequesting permission for:\n   ls\n> 1. Yes\n");
         assert_eq!(classify(&ask, None).activity, Activity::AwaitingInput);

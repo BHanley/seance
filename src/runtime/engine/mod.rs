@@ -42,6 +42,7 @@ use super::snapshot::GridSnapshot;
 use crate::cmdlog::CommandLog;
 use crate::scratchpad::ScratchpadStore;
 use crate::state::{new_identity_uuid, AppState, PersistedPane};
+use comms::adopt_bracketed;
 
 const DEFAULT_COMMAND: &str = "bash -l";
 const DEFAULT_WORKSPACE: &str = "main";
@@ -580,6 +581,11 @@ impl Engine {
                         rows: hp.rows,
                         title: hp.title.clone(),
                         ghost: hp.ghost.clone(),
+                        bracketed_paste: adopt_bracketed(
+                            hp.bracketed_paste,
+                            &hp.command,
+                            &hp.text_snapshot,
+                        ),
                     };
                     match PtySession::adopt(hp.slug.clone(), adopted, event_tx.clone()) {
                         Ok(s) => Some(s),
@@ -766,6 +772,7 @@ impl Engine {
                 title: None,
                 text_snapshot: String::new(),
                 ghost: None,
+                bracketed_paste: None,
                 agency: Some(p.agency.to_snap()),
             };
             if let Some(s) = &p.session {
@@ -786,6 +793,8 @@ impl Engine {
                         eprintln!("[seance] handoff prepare failed for {}: {e:#}", p.slug);
                     }
                 }
+                // Read once the old reader has stopped, so no toggle is missed.
+                hp.bracketed_paste = Some(s.bracketed_paste_on());
             }
             panes.push(hp);
         }
