@@ -19,7 +19,7 @@ use crate::chat_api::{self, CircleRow, Week, WeekItem};
 use crate::theme::SeancePalette;
 
 use super::super::{sprite, SeanceApp};
-use super::{pr_dot, row_plate, selected_row_bar, selected_row_bg, toast};
+use super::{pinned_icon, pr_dot, toast};
 
 /// The row shows when there is a list, or to say it can't be had.
 pub(super) fn shows(w: Option<&Week>) -> bool {
@@ -138,66 +138,20 @@ fn short_updated(s: &str) -> String {
     }
 }
 
-/// The pinned row, shaped as "PRs in flight".
+/// The pinned icon beside "PRs in flight"; its open count as the badge.
 pub(super) fn week_row(w: &Week, on: bool) -> gpui::Stateful<gpui::Div> {
-    let me = row_plate(crate::theme::active());
     let snip = if w.ok {
         w.summary.clone()
     } else {
         "week unavailable".to_string()
     };
-    div()
-        .id("chat-week-row")
-        .flex_none()
-        .px_3()
-        .py_2()
-        .flex()
-        .items_center()
-        .gap_3()
-        .cursor_pointer()
-        .relative()
-        .when(on, |d| {
-            d.bg(selected_row_bg(me)).children(selected_row_bar(me))
-        })
-        .hover(|s| s.bg(SeancePalette::surface()))
-        .child(
-            div()
-                .flex_none()
-                .w(px(30.))
-                .flex()
-                .justify_center()
-                .child(sprite::render_cal_icon(2.)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .truncate()
-                        .text_sm()
-                        .text_color(SeancePalette::text())
-                        .child("This week"),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_xs()
-                        .text_color(SeancePalette::text_faint())
-                        .child(snip),
-                ),
-        )
-        .when(w.ok, |d| {
-            d.child(
-                div()
-                    .flex_none()
-                    .text_xs()
-                    .text_color(SeancePalette::text_dim())
-                    .child(w.open.to_string()),
-            )
-        })
+    pinned_icon(
+        "chat-week-row",
+        on,
+        sprite::render_cal_icon(2.),
+        div().when(w.ok, |d| d.child(w.open.to_string())),
+        format!("This week · {snip}"),
+    )
 }
 
 fn chip(id: String, label: &'static str, on: &OnClick, click: Click) -> AnyElement {
