@@ -17,6 +17,73 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.38] — 2026-12-08
+
+### Changed
+- Chat: PRs and This week as two buttons spanning the list
+- Chat: the pinned icons pad and line up like circle rows
+- A daemon upgrade keeps bracketed paste, so sends after it arrive whole
+- Chat: PRs in flight and This week as two icons side by side
+- Long pastes into a slow terminal app arrive whole instead of being cut off
+- Chat week list: the Hand it to footer says Done comes when that circle finishes (the server now ticks it)
+- Chat: agy's arch on the Claude | agy toggle
+- Chat: This week list (row under PRs in flight, list in the thread area, Hand it to menu)
+- agy panes work like claude panes: busy/idle, trust prompt, agent profile
+- Chat: Claude | agy toggle above the text box; with agy picked a send goes as @agy and the usage line shows agy's 5h, 7d and ctx
+- Revert the phone UI batch since 59adee9
+- Strip vita: fix stale references in docs and comments
+- Strip vita out: remove ctl phone, the Telegram ping and the default host adapter
+- Phone: review fixes for the empty card and Orb guide
+- Phone: Orb guide in place of the grimoire
+- Phone: start a terminal from an empty group
+- Phone menu: sessions as cards with a last-line well
+- Phone menu: see-through Orb logo with a glowing orb
+- ctl: set the rail order (move --before/--last, space reorder)
+- Phone menu: Orb icon as the logo
+- Phone main menu: bevelled blocks on every look
+- Drop vita from visible strings
+- Orb icon: critter with paws
+- Phone key bar: the lightning key opens the macro tray with the keyboard down
+- Universal clipboard: share a clipboard image only if it was copied in the last 2 minutes
+- Phone key bar: macro tray, add/edit sheet, shift-enter beside enter
+- Build scripts: use CARGO_TARGET_DIR when set
+- Web client: name it Orb (manifest name and short_name, page title, home-screen title, sign-in mark)
+- Universal clipboard: images too (copy an image on one machine, paste on another)
+- Web: rebuild dist for the phone terminal
+- Phone terminal: slim header and pane pill, two-row key bar with an arrow pad, hold a line to copy or jump to the last prompt, circle list with status, unread and a live last line, pinch for font size, color looks (with the phone review fixes)
+- File drop: drop a file on a pane to copy it to the pane's machine and type its path (PR 6), with the PR 5+6 review fixes: phone forwards only on demand, IPv6 loopback, tunnel and forward hygiene, refused drops say so, SEANCE_MACHINE
+- Port preview: a pane serving a port gets a ":5173" chip that opens it on this machine, the pane's machine or the phone, and the thread gets a serve note (PR 5) and a rebuilt web client
+- Scrollback search: cmd+f find bar over the whole scrollback, cached matches (PR 4, with review fixes 5, 6, 9) and a rebuilt web client
+- Undo close: a corner card and a 10 minute reopen for a pane you closed (PR 3, with review fixes 4, 8, 9)
+- Universal clipboard: a pressed copy reaches the other windows' clipboards, text only, 2 MB cap (PR 2, with review fix 9 and share-only-on-copy)
+- Open on the viewer: seance open URL|FILE, BROWSER hook, work links to Chrome Profile 1 (PR 1, with review fixes 1, 2, 3, 9b)
+- Invoke: return to the default port once it's free, re-point Tailscale serve after a move, keep test daemons off the live Invoke
+- Invoke: read the Orb address from ~/.config/seance-chat/orb_url, keep it out of coworker builds
+- Invoke: Orb link names the circle (&w=)
+- Invoke: Open in Orb from peek, on the circle's hub
+- Invoke: type into a pane from peek (typing line + keys)
+- Invoke: no raw pad repost when one agy turn answers several queued messages
+- Chat: an agy pane takes messages while it's alive, even when its screen reads unknown; the error says stuck, not gone
+- Chat: @agy to a circle whose agy pane is busy queues to it instead of waiting for idle (two sends failed 'didn't come up in time')
+- Chat page: PRs in flight and This week side by side as two icons, counts as badges, old title and summary as the tooltip
+- Chat: project_dir for this hub's own circles (agy panes opened in ~/Claude: the m~ cut took 2 letters off a local slug)
+- Chat This week: Handle it ticks Done when that circle finishes, held for the Mac while it's off, not live; count each item once; empty week on setups with no list; a retried decision sends once
+- Chat This week: section keys, meetings keyed by week, Mac decide falls back to the XPS Front Desk, no row flicker, broken week.json is unavailable
+- Chat page: agy's rainbow pixel arch on the agy side of the Claude | agy toggle (agy-mark sheet, option A)
+- Chat: This week list on the phone (GET /api/week, POST /api/week/act), Monday rebuild skips Done and Drop
+- Chat: a new agy pane gets a moment to settle and a key for its startup notice before the message
+- Chat: @agy (or the toggle on agy) in a circle with no agy pane opens one and hands it the message (Brian: picking agy is the signal)
+- Chat: @agy tells agy it can't run commands, and asks once more when a turn ends with no reply (print mode denies commands)
+- Chat: agy usage resets as whole ms, so the Seance app's Chat can read it (u64 rejects 1797276456000.0)
+- seance-chat: @agy goes to the circle's agy pane, agy panes take tasks
+- Chat: with agy picked, the usage line adds ctx = tokens this circle's last agy turn read (input plus cache reads), plain k, no %
+- Chat: with agy picked, the usage line shows agy's 5h and weekly quota (agy usage, read at most once a minute) instead of Claude's
+- Chat: Claude | agy toggle above the text box (picked mock B); with agy picked a send goes as @agy, per circle
+- Invoke: "@agy <question>" gets a one-shot Antigravity answer in the thread, posted as agy:, never sent to the lead
+- Invoke: a phone drop sets Seance's own circle order (ctl move --before/--last, space reorder)
+- Invoke: send a photo into the pane (lands in ~/seance-drops, path typed at the lead's prompt, not sent)
+- Invoke: port preview serve card, Open here shares the port on demand
+
 ## [0.28.37] — 2026-12-06
 
 ### Changed
