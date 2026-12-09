@@ -263,6 +263,11 @@ impl GuiClient {
         self.send(GuiRequest::SetFocus { pane, workspace })
     }
 
+    /// The person's answer to the Claude text-style card (see `GuiRequest::PickerReply`).
+    pub fn picker_reply(&self, pane: String, accept: bool) -> Result<()> {
+        self.send(GuiRequest::PickerReply { pane, accept })
+    }
+
     /// Enable/disable multi-workspace live grid streaming (overview mode).
     pub fn set_overview(&self, enabled: bool) -> Result<()> {
         self.replay.lock().unwrap().overview = enabled;

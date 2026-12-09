@@ -161,6 +161,8 @@ pub struct Engine {
     early_dead: HashMap<String, seance_core::protocol::EarlyExit>,
     /// Claude panes whose first-run text-style question Seance already answered.
     picker_answered: HashSet<String>,
+    /// Claude panes showing the text-style question, waiting on the card.
+    picker_prompt: HashSet<String>,
     line_pushed_at: HashMap<String, Instant>,
     line_flush_pending: HashSet<String>,
     /// Last cells we broadcast per pane — enables row-damage frames + skip
@@ -257,6 +259,7 @@ impl Engine {
             pane_lines: HashMap::new(),
             early_dead: HashMap::new(),
             picker_answered: HashSet::new(),
+            picker_prompt: HashSet::new(),
             line_pushed_at: HashMap::new(),
             line_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
@@ -345,6 +348,7 @@ impl Engine {
             pane_lines: HashMap::new(),
             early_dead: HashMap::new(),
             picker_answered: HashSet::new(),
+            picker_prompt: HashSet::new(),
             line_pushed_at: HashMap::new(),
             line_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
@@ -508,6 +512,7 @@ impl Engine {
             pane_lines: HashMap::new(),
             early_dead: HashMap::new(),
             picker_answered: HashSet::new(),
+            picker_prompt: HashSet::new(),
             line_pushed_at: HashMap::new(),
             line_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
