@@ -234,7 +234,9 @@ impl SeanceApp {
 /// A network failure reads as a plain sentence; the raw curl text stays in the
 /// log. Checksum, signature and version refusals keep their own wording.
 fn plain_update_error(raw: &str) -> String {
-    const NETWORK: [&str; 6] = ["(5)", "(6)", "(7)", "(28)", "(35)", "(56)"];
+    const NETWORK: [&str; 9] = [
+        "(5)", "(6)", "(7)", "(18)", "(28)", "(35)", "(52)", "(55)", "(56)",
+    ];
     let network = raw.contains("download failed (curl: ")
         && NETWORK.iter().any(|c| raw.contains(&format!("curl: {c}")));
     if network {
