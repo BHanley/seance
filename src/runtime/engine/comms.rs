@@ -54,6 +54,35 @@ fn is_agent_command(command: &str) -> bool {
     ["claude", "codex", "grok"].iter().any(|a| c.contains(a)) || crate::agents::runs_agy(&c)
 }
 
+/// An agent that dies within this long of its pane starting is kept open.
+const EARLY_EXIT_MS: u64 = 5_000;
+
+/// Is this exit an agent pane dying right away, and what did it say? `None`
+/// for every other exit (a shell, a late exit, a pane with no recorded birth).
+pub(super) fn early_exit(
+    command: &str,
+    age_ms: u64,
+    born_known: bool,
+    code: Option<i32>,
+    screen: &str,
+) -> Option<seance_core::protocol::EarlyExit> {
+    if !born_known || age_ms >= EARLY_EXIT_MS || !is_agent_command(command) {
+        return None;
+    }
+    let lines: Vec<String> = screen
+        .lines()
+        .map(|l| l.trim_end().to_string())
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    let keep = lines.len().saturating_sub(6);
+    let lines = lines[keep..].to_vec();
+    let text = lines.join("\n").to_ascii_lowercase();
+    let missing = code == Some(127)
+        || text.contains("command not found")
+        || text.contains("no such file or directory");
+    Some(seance_core::protocol::EarlyExit { lines, missing })
+}
+
 impl Engine {
     /// Remember when a pane was born (the earliest pane leads its circle).
     pub(super) fn note_born(&mut self, slug: &str) {
@@ -684,6 +713,22 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_an_agent_that_dies_at_once_is_kept() {
+        use super::early_exit;
+        let gone = "$ claude\nzsh: command not found: claude\n";
+        let kept = early_exit("claude", 300, true, Some(127), gone).unwrap();
+        assert!(kept.missing);
+        assert_eq!(kept.lines[1], "zsh: command not found: claude");
+        // It ran and failed: kept, but Install is not the fix.
+        let failed = early_exit("claude --resume x", 900, true, Some(1), "boom\n").unwrap();
+        assert!(!failed.missing);
+        // Late exit, a shell, or no recorded birth: closes as before.
+        assert!(early_exit("claude", 60_000, true, Some(0), gone).is_none());
+        assert!(early_exit("zsh", 100, true, Some(1), gone).is_none());
+        assert!(early_exit("claude", 100, false, Some(1), gone).is_none());
+    }
+
     #[test]
     fn adopted_agents_keep_bracketed_paste() {
         use super::adopt_bracketed;

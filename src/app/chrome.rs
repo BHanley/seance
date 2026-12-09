@@ -433,6 +433,109 @@ impl SeanceApp {
     }
 }
 
+/// An agent pane that died right away: its last lines under a banner, and one
+/// button, Install Claude Code when it was missing, else Close pane.
+fn dead_pane_card(
+    slug: &str,
+    early: &seance_core::protocol::EarlyExit,
+    content: gpui::AnyElement,
+    cx: &Context<SeanceApp>,
+) -> gpui::AnyElement {
+    let slug = slug.to_string();
+    let (label, hint) = if early.missing {
+        (
+            "Install Claude Code",
+            "Claude is not installed on this Mac yet.",
+        )
+    } else {
+        ("Close pane", "It stopped before it could start.")
+    };
+    let missing = early.missing;
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        .overflow_hidden()
+        .child(div().size_full().opacity(0.35).child(content))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .w(px(440.))
+                        .max_w_full()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .p_4()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(SeancePalette::flame_dim())
+                        .bg(SeancePalette::bg_elevated())
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(SeancePalette::text())
+                                .child("Claude stopped right away"),
+                        )
+                        .child(div().text_xs().text_color(SeancePalette::text_dim()).child(
+                            format!("{hint} The pane stays open so you can read what happened."),
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .p_2()
+                                .rounded_md()
+                                .bg(SeancePalette::bg())
+                                .font_family("Menlo")
+                                .text_xs()
+                                .text_color(SeancePalette::text_dim())
+                                .children(
+                                    early
+                                        .lines
+                                        .iter()
+                                        .map(|l| div().child(SharedString::from(l.clone()))),
+                                ),
+                        )
+                        .child(
+                            div().flex().flex_row().justify_end().child(
+                                div()
+                                    .id(SharedString::from(format!("dead-fix-{slug}")))
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .text_sm()
+                                    .cursor_pointer()
+                                    .bg(SeancePalette::surface())
+                                    .text_color(SeancePalette::flame())
+                                    .hover(|s| s.bg(SeancePalette::border()))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if missing {
+                                            this.signin_begin(
+                                                super::signin::Origin::FirstRun,
+                                                super::signin::Step::Install,
+                                                None,
+                                                cx,
+                                            );
+                                        } else {
+                                            this.kill_pane(&slug, window, cx);
+                                        }
+                                    }))
+                                    .child(label),
+                            ),
+                        ),
+                ),
+        )
+        .into_any_element()
+}
+
 pub(super) fn render_pane(
     pane: &Pane,
     active: Option<&str>,
@@ -536,6 +639,8 @@ pub(super) fn render_pane(
                 |this, delta| this.opacity(0.35 + 0.65 * delta),
             )
             .into_any_element()
+    } else if let Some(early) = owner.filter(|o| o.exited).and_then(|o| o.early.as_ref()) {
+        dead_pane_card(&slug, early, pane.content_element(), cx)
     } else if pane.asleep {
         // Frozen frame: still readable — that is the point of sleeping rather
         // than closing — but unmistakably not live. A dimmed scrim over the
