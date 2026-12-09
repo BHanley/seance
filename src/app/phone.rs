@@ -209,8 +209,12 @@ pub(super) fn steps(
         Step {
             done: phone_ok,
             title: "3. Tailscale on your phone",
-            body: phones_text(&g.phone_list, phone_done),
-            actions: if g.phones_online == 0 && !phone_done {
+            body: if g.signed_in {
+                phones_text(&g.phone_list, phone_done)
+            } else {
+                "Finish steps 1 and 2 first, then add Tailscale on your phone.".into()
+            },
+            actions: if g.signed_in && g.phones_online == 0 && !phone_done {
                 vec![Act::Done]
             } else {
                 vec![]
@@ -814,7 +818,7 @@ mod tests {
         let st = steps(&g, false, false, None, false);
         assert_eq!(st.len(), 4);
         assert_eq!(st[0].actions, [Act::GetTailscale]);
-        assert!(st[1].actions.is_empty() && st[3].actions.is_empty());
+        assert!(st[1].actions.is_empty() && st[2].actions.is_empty() && st[3].actions.is_empty());
         // Installed, signed out: Open Tailscale, on step 2.
         let g = Guide {
             installed: true,
