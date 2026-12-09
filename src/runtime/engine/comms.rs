@@ -65,11 +65,12 @@ pub(super) fn claude_text_style_picker(screen: &str) -> bool {
             .any(|l| l.trim_start().starts_with("\u{276f} \u{2714} Auto"))
 }
 
-/// An agent that dies within this long of its pane starting is kept open.
+/// A Claude pane that dies within this long of starting is kept open.
 const EARLY_EXIT_MS: u64 = 5_000;
 
-/// Is this exit an agent pane dying right away, and what did it say? `None`
-/// for every other exit (a shell, a late exit, a pane with no recorded birth).
+/// Is this exit a Claude pane dying right away, and what did it say? `None`
+/// for every other exit (a shell, another agent, a late exit, a pane with no
+/// recorded birth).
 pub(super) fn early_exit(
     command: &str,
     age_ms: u64,
@@ -77,7 +78,7 @@ pub(super) fn early_exit(
     code: Option<i32>,
     screen: &str,
 ) -> Option<seance_core::protocol::EarlyExit> {
-    if !born_known || age_ms >= EARLY_EXIT_MS || !is_agent_command(command) {
+    if !born_known || age_ms >= EARLY_EXIT_MS || !super::spawn::is_claude_cmd(command) {
         return None;
     }
     let lines: Vec<String> = screen
@@ -755,6 +756,8 @@ mod tests {
         // Late exit, a shell, or no recorded birth: closes as before.
         assert!(early_exit("claude", 60_000, true, Some(0), gone).is_none());
         assert!(early_exit("zsh", 100, true, Some(1), gone).is_none());
+        assert!(early_exit("codex", 100, true, Some(1), gone).is_none());
+        assert!(early_exit("vim ~/Claude/notes.md", 100, true, Some(1), gone).is_none());
         assert!(early_exit("claude", 100, false, Some(1), gone).is_none());
     }
 
