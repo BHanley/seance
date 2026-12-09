@@ -3322,7 +3322,7 @@ impl SeanceApp {
             });
         }
         if no_circles {
-            col = col.child(list_label("No circles yet. Tap + to start one.".into()));
+            col = col.child(list_label("No circles yet. Click + to start one.".into()));
         }
         div()
             .w(px(LIST_W))
