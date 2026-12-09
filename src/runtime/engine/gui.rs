@@ -852,12 +852,16 @@ impl Engine {
     /// is still on screen; Pick a style myself types nothing. Either way the card
     /// never comes back for this pane.
     pub(super) fn picker_reply(&mut self, slug: &str, accept: bool) {
+        // Only a card that is up gets an answer: a second click, or a click for a
+        // pane that is gone, must not press Enter or leave a stale entry behind.
+        if !self.picker_prompt.remove(slug) {
+            return;
+        }
         let live_screen = self.session_mut(slug).map(|s| s.live_screen_text());
         let at_picker = live_screen
             .as_deref()
             .is_some_and(super::comms::claude_text_style_picker);
         self.picker_answered.insert(slug.to_string());
-        self.picker_prompt.remove(slug);
         if super::comms::reply_presses_enter(accept, at_picker) {
             if let Some(session) = self
                 .panes
