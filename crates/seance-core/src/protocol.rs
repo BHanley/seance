@@ -342,6 +342,13 @@ pub enum GuiRequest {
     KillWorkspace {
         workspace: String,
     },
+    /// The person's answer to Seance's card about Claude's first-run text-style
+    /// question: `accept` presses Enter once (its default, Auto), otherwise
+    /// Seance types nothing. Either way the card is done for that pane.
+    PickerReply {
+        pane: String,
+        accept: bool,
+    },
     SetFocus {
         #[serde(default)]
         pane: Option<String>,
@@ -821,6 +828,10 @@ pub struct PaneInfo {
     /// Set when an agent pane died within seconds of starting and was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub early_exit: Option<EarlyExit>,
+    /// Claude's first-run text-style question is on this pane's screen and
+    /// nobody has answered Seance's card about it yet.
+    #[serde(default)]
+    pub picker_prompt: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
