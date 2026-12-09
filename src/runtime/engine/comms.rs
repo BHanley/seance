@@ -65,6 +65,12 @@ pub(super) fn claude_text_style_picker(screen: &str) -> bool {
             .any(|l| l.trim_start().starts_with("\u{276f} \u{2714} Auto"))
 }
 
+/// Does the card's answer press Enter in the pane? Only Continue does, and only
+/// while the question is still on screen.
+pub(super) fn reply_presses_enter(accept: bool, at_picker: bool) -> bool {
+    accept && at_picker
+}
+
 /// A Claude pane that dies within this long of starting is kept open.
 const EARLY_EXIT_MS: u64 = 5_000;
 
@@ -725,6 +731,15 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_continue_on_the_question_presses_enter() {
+        use super::reply_presses_enter as enter;
+        assert!(enter(true, true));
+        assert!(!enter(true, false));
+        assert!(!enter(false, true));
+        assert!(!enter(false, false));
+    }
+
     #[test]
     fn the_text_style_picker_is_found_only_at_its_default() {
         use super::claude_text_style_picker as at_picker;

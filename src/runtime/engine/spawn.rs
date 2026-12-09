@@ -362,6 +362,7 @@ impl Engine {
             self.pane_lines.remove(slug);
             self.early_dead.remove(slug);
             self.picker_answered.remove(slug);
+            self.picker_prompt.remove(slug);
             self.line_pushed_at.remove(slug);
             if let Ok(m) = self.last_spinner.get_mut() {
                 m.remove(slug);
