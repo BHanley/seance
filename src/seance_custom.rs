@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 
 pub const SLUG: &str = "seance-custom";
-pub const LABEL: &str = "Seance Custom";
+pub const LABEL: &str = "Make it yours";
 pub const FIRST_MESSAGE: &str = "Help me pick a custom lead reply sound";
 
 /// The helper's instructions, shipped inside the binary. The first line is a
