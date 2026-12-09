@@ -3756,6 +3756,10 @@ impl SeanceApp {
         if prs.is_some() || wk.is_some() {
             col = col.child(pinned_row().children(prs).children(wk));
         }
+        let no_circles = self.chat.hits.is_none()
+            && !items
+                .iter()
+                .any(|i| matches!(i, ListItem::Circle(..) | ListItem::Nested(..)));
         for item in items {
             col = col.child(match item {
                 ListItem::Label(text) => list_label(text).into_any_element(),
@@ -3770,6 +3774,9 @@ impl SeanceApp {
                     .bg(SeancePalette::border())
                     .into_any_element(),
             });
+        }
+        if no_circles {
+            col = col.child(list_label("No circles yet. Tap + to start one.".into()));
         }
         div()
             .w(px(LIST_W))
