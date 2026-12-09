@@ -826,12 +826,50 @@ impl Engine {
         });
     }
 
+    /// Claude asks about text style the first time it runs. Take its default
+    /// for the user, once, only while that exact question is on screen, and
+    /// say so in the pane's status line.
+    fn answer_claude_picker(&mut self, slug: &str, screen: &str) {
+        if self.picker_answered.contains(slug) || !super::comms::claude_text_style_picker(screen) {
+            return;
+        }
+        let Some(pane) = self.panes.iter().find(|p| p.slug == slug) else {
+            return;
+        };
+        if !pane.command.to_ascii_lowercase().contains("claude") {
+            return;
+        }
+        let Some(session) = pane.session.as_ref() else {
+            return;
+        };
+        session.write_bytes(b"\r".to_vec());
+        self.picker_answered.insert(slug.to_string());
+        let note =
+            "Seance chose Claude's default text style (Auto). Change it with /config in Claude."
+                .to_string();
+        self.statuses
+            .insert(slug.to_string(), ("idle".into(), Some(note.clone())));
+        self.broadcast(GuiEvent::Status {
+            slug: slug.to_string(),
+            state: "idle".into(),
+            note: Some(note),
+        });
+        events::log(
+            "daemon",
+            None,
+            Some(slug),
+            "claude_picker",
+            "answered Claude's text style question with its default".to_string(),
+        );
+    }
+
     fn push_line_now(&mut self, slug: &str) {
         // A flush that lands after the pane closed leaves nothing behind.
         let Some(text) = self.session_mut(slug).map(|s| s.live_screen_text()) else {
             return;
         };
         self.line_pushed_at.insert(slug.to_string(), Instant::now());
+        self.answer_claude_picker(slug, &text);
         let line = seance_core::prompt::preview_line(&text.lines().collect::<Vec<_>>());
         if self.pane_lines.get(slug) == line.as_ref() {
             return;
