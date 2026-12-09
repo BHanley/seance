@@ -536,6 +536,111 @@ fn dead_pane_card(
         .into_any_element()
 }
 
+/// Claude's first-run text-style question is on this pane: Seance's card says
+/// what it would do and waits. Continue presses Enter once (Auto); Pick a
+/// style myself closes the card, focuses the pane and types nothing.
+fn picker_card(slug: &str, content: gpui::AnyElement, cx: &Context<SeanceApp>) -> gpui::AnyElement {
+    let (mine, go) = (slug.to_string(), slug.to_string());
+    let button = |id: String, label: &'static str, primary: bool| {
+        div()
+            .id(SharedString::from(id))
+            .px_3()
+            .py_1()
+            .rounded_md()
+            .text_sm()
+            .cursor_pointer()
+            .bg(SeancePalette::surface())
+            .text_color(if primary {
+                SeancePalette::flame()
+            } else {
+                SeancePalette::text()
+            })
+            .hover(|s| s.bg(SeancePalette::border()))
+            .child(label)
+    };
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        .overflow_hidden()
+        .child(div().size_full().opacity(0.35).child(content))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .w(px(520.))
+                        .max_w_full()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .p_4()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(SeancePalette::flame_dim())
+                        .bg(SeancePalette::bg_elevated())
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(SeancePalette::text())
+                                .child("Setting up Claude for the first time"),
+                        )
+                        .child(div().text_sm().text_color(SeancePalette::text_dim()).child(
+                            "Claude is asking about text style. Seance chose Auto, which \
+                                 matches your terminal. You can change it later by typing /theme.",
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .p_2()
+                                .rounded_md()
+                                .bg(SeancePalette::bg())
+                                .font_family("Menlo")
+                                .text_xs()
+                                .text_color(SeancePalette::text_dim())
+                                .child("Let's get started.")
+                                .child("Choose the text style that looks best with your terminal")
+                                .child(" > Auto (match terminal)   <- chosen for you"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    button(
+                                        format!("picker-mine-{mine}"),
+                                        "Pick a style myself",
+                                        false,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, window, cx| {
+                                            let _ = this.client.picker_reply(mine.clone(), false);
+                                            this.set_active(&mine, window, cx);
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    button(format!("picker-go-{go}"), "Continue", true).on_click(
+                                        cx.listener(move |this, _, _, _| {
+                                            let _ = this.client.picker_reply(go.clone(), true);
+                                        }),
+                                    ),
+                                ),
+                        ),
+                ),
+        )
+        .into_any_element()
+}
+
 pub(super) fn render_pane(
     pane: &Pane,
     active: Option<&str>,
@@ -641,6 +746,8 @@ pub(super) fn render_pane(
             .into_any_element()
     } else if let Some(early) = owner.filter(|o| o.exited).and_then(|o| o.early.as_ref()) {
         dead_pane_card(&slug, early, pane.content_element(), cx)
+    } else if owner.is_some_and(|o| o.picker) {
+        picker_card(&slug, pane.content_element(), cx)
     } else if pane.asleep {
         // Frozen frame: still readable — that is the point of sleeping rather
         // than closing — but unmistakably not live. A dimmed scrim over the

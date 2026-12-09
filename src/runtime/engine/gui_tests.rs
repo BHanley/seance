@@ -1968,3 +1968,42 @@ fn a_port_start_posts_one_serve_line_and_its_stop_closes_the_forward() {
         let _ = std::fs::remove_dir_all(&scratch);
     });
 }
+
+const PICKER_SCREEN: &str = "Let's get started.\n Choose the text style that looks best with your terminal\n To change this later, run /theme\n\n \u{276f} \u{2714} Auto (match terminal)\n     Dark mode\n";
+
+#[test]
+fn the_text_style_card_shows_at_the_picker_and_is_answered_once() {
+    with_test_state_dir("picker-card", || {
+        let scratch = temp_scratch("picker-card");
+        let (mut eng, _rx) = Engine::bare_for_test(scratch.clone());
+        let slug = eng.push_stub_pane("claude", "lab");
+        let other = eng.push_stub_pane("shell", "lab");
+        eng.panes[0].command = "claude".into();
+
+        // Seeing the question only raises the card for a Claude pane.
+        eng.watch_claude_picker(&slug, PICKER_SCREEN);
+        eng.watch_claude_picker(&other, PICKER_SCREEN);
+        assert!(eng.picker_prompt.contains(&slug));
+        assert!(!eng.picker_prompt.contains(&other));
+        // The screen moved on by itself: the card goes.
+        eng.watch_claude_picker(&slug, "Select login method:");
+        assert!(!eng.picker_prompt.contains(&slug));
+
+        // Pick a style myself: the card is done for this pane, for good.
+        eng.watch_claude_picker(&slug, PICKER_SCREEN);
+        eng.picker_reply(&slug, false);
+        assert!(!eng.picker_prompt.contains(&slug));
+        assert!(eng.picker_answered.contains(&slug));
+        eng.watch_claude_picker(&slug, PICKER_SCREEN);
+        assert!(!eng.picker_prompt.contains(&slug));
+        assert!(!eng.statuses.contains_key(&slug));
+
+        // A second reply, or one for a pane with no card up, does nothing.
+        eng.picker_reply(&slug, true);
+        eng.picker_reply("gone", true);
+        assert!(!eng.picker_answered.contains("gone"));
+        assert!(!eng.statuses.contains_key(&slug));
+
+        let _ = std::fs::remove_dir_all(&scratch);
+    });
+}
