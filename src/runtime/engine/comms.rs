@@ -54,6 +54,17 @@ fn is_agent_command(command: &str) -> bool {
     ["claude", "codex", "grok"].iter().any(|a| c.contains(a)) || crate::agents::runs_agy(&c)
 }
 
+/// Claude's own first-run question about text style, with its default (Auto)
+/// still under the cursor. Every anchor must be on screen, so any other screen,
+/// or a cursor the person has already moved, does not match.
+pub(super) fn claude_text_style_picker(screen: &str) -> bool {
+    screen.contains("Choose the text style that looks best with your terminal")
+        && screen.contains("run /theme")
+        && screen
+            .lines()
+            .any(|l| l.trim_start().starts_with("\u{276f} \u{2714} Auto"))
+}
+
 /// An agent that dies within this long of its pane starting is kept open.
 const EARLY_EXIT_MS: u64 = 5_000;
 
@@ -713,6 +724,24 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_text_style_picker_is_found_only_at_its_default() {
+        use super::claude_text_style_picker as at_picker;
+        let real = PICKER;
+        assert!(at_picker(real));
+        // The person (or something else) moved the cursor off Auto.
+        assert!(!at_picker(
+            &real.replace("\u{276f} \u{2714} Auto", "  \u{2714} Auto")
+        ));
+        // Partial text, or Claude's ordinary prompt.
+        assert!(!at_picker(
+            "Choose the text style that looks best with your terminal"
+        ));
+        assert!(!at_picker("\u{276f} hello\n? for shortcuts"));
+    }
+
+    const PICKER: &str = " Let's get started.\n\n Choose the text style that looks best with your terminal\n To change this later, run /theme\n\n \u{276f} \u{2714} Auto (match terminal)\n     Dark mode\n";
+
     #[test]
     fn only_an_agent_that_dies_at_once_is_kept() {
         use super::early_exit;
