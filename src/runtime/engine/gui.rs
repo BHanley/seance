@@ -1238,6 +1238,9 @@ impl Engine {
                     );
                     if let Some(early) = early {
                         self.panes[idx].agency.mark_exited(*code);
+                        // Work queued for it can't be delivered: cancel it,
+                        // as closing the pane would have.
+                        self.drop_pane_tasks(slug);
                         self.early_dead.insert(slug.clone(), early);
                         events::log(
                             "daemon",
