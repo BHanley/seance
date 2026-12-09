@@ -127,6 +127,8 @@ struct OwnerChrome {
     drive_mode: String,
     exited: bool,
     exit_code: Option<i32>,
+    /// The agent died right away and the pane was kept: what it said.
+    early: Option<seance_core::protocol::EarlyExit>,
 }
 
 /// Serialises rail-arrangement writes to the daemon.
@@ -1083,6 +1085,7 @@ impl SeanceApp {
                                     .unwrap_or_else(|| "pair".into()),
                                 exited: info.exited,
                                 exit_code: info.exit_code,
+                                early: info.early_exit.clone(),
                             },
                         );
                     }
@@ -1387,6 +1390,7 @@ impl SeanceApp {
                     drive_mode: "pair".into(),
                     exited: true,
                     exit_code,
+                    early: None,
                 });
                 entry.exited = true;
                 entry.exit_code = exit_code;
@@ -1470,6 +1474,7 @@ impl SeanceApp {
                 exited,
                 exit_code,
             } => {
+                let early = self.owners.get(&pane).and_then(|o| o.early.clone());
                 self.owners.insert(
                     pane.clone(),
                     OwnerChrome {
@@ -1477,6 +1482,7 @@ impl SeanceApp {
                         drive_mode,
                         exited,
                         exit_code,
+                        early,
                     },
                 );
                 self.sync_workspace_working_touches();

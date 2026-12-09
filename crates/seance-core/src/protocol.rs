@@ -753,6 +753,16 @@ pub enum GuiEvent {
     Pong,
 }
 
+/// An agent pane that died within seconds of starting. The pane stays open
+/// with what it printed, so the person can see why and fix it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EarlyExit {
+    /// The last few non-empty lines the pane showed.
+    pub lines: Vec<String>,
+    /// The agent's program wasn't found, so installing it is the fix.
+    pub missing: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PaneInfo {
     /// Lifetime UUIDs. Empty only when reading a pre-ID daemon's wire data.
@@ -808,6 +818,9 @@ pub struct PaneInfo {
     /// `prompt::preview_line`); kept fresh by [`GuiEvent::PaneLine`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_line: Option<String>,
+    /// Set when an agent pane died within seconds of starting and was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub early_exit: Option<EarlyExit>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
