@@ -142,7 +142,9 @@ impl SeanceApp {
                     cx.restart();
                 }
                 Err(e) => {
-                    app.update = UpdateUi::Failed(feed, format!("{e:#}"));
+                    let raw = format!("{e:#}");
+                    eprintln!("self-update failed: {raw}");
+                    app.update = UpdateUi::Failed(feed, plain_update_error(&raw));
                     cx.notify();
                 }
             });
@@ -229,10 +231,36 @@ impl SeanceApp {
     }
 }
 
+/// A network failure reads as a plain sentence; the raw curl text stays in the
+/// log. Checksum, signature and version refusals keep their own wording.
+fn plain_update_error(raw: &str) -> String {
+    const NETWORK: [&str; 6] = ["(5)", "(6)", "(7)", "(28)", "(35)", "(56)"];
+    let network = raw.contains("download failed (curl: ")
+        && NETWORK.iter().any(|c| raw.contains(&format!("curl: {c}")));
+    if network {
+        "Couldn't download the update. Check your connection and try again.".into()
+    } else {
+        raw.into()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use gpui::{Context, Render, Window};
+
+    #[test]
+    fn only_network_failures_get_the_plain_sentence() {
+        let net = "download failed (curl: (7) Failed to connect to 127.0.0.1 port 9)";
+        assert!(plain_update_error(net).starts_with("Couldn't download"));
+        for keep in [
+            "download failed (curl: (22) The requested URL returned error: 404)",
+            "the download is not version 0.28.99",
+            "checksum does not match",
+        ] {
+            assert_eq!(plain_update_error(keep), keep);
+        }
+    }
 
     /// The window as the app lays it out: a full-size flex root holding the
     /// views, with the bar as one more child.
