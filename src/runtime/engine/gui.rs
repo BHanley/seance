@@ -1184,6 +1184,34 @@ impl Engine {
                     slug,
                     seance_core::replay::ReplayEvent::Exited { code: *code },
                 );
+                // An agent that dies right away stays open with what it said.
+                if let Some(idx) = self.panes.iter().position(|p| p.slug == *slug) {
+                    let screen = self.panes[idx]
+                        .session
+                        .as_ref()
+                        .map(|s| s.screen_text(None))
+                        .unwrap_or_default();
+                    let early = super::comms::early_exit(
+                        &self.panes[idx].command,
+                        now_ms().saturating_sub(self.born_ms(slug)),
+                        self.born_ms(slug) != 0,
+                        *code,
+                        &screen,
+                    );
+                    if let Some(early) = early {
+                        self.panes[idx].agency.mark_exited(*code);
+                        self.early_dead.insert(slug.clone(), early);
+                        events::log(
+                            "daemon",
+                            None,
+                            Some(slug),
+                            "pane_exited",
+                            format!("agent exited at once ({code:?}) — kept open"),
+                        );
+                        self.push_state_to_all();
+                        return;
+                    }
+                }
                 if let Some(rec) = self.recorder.as_ref() {
                     rec.pane_closed(slug);
                 }
@@ -1418,6 +1446,7 @@ impl Engine {
                     exit_code: w.exit_code,
                     ports: self.pane_ports.get(&p.slug).cloned().unwrap_or_default(),
                     last_line: self.pane_lines.get(&p.slug).cloned(),
+                    early_exit: self.early_dead.get(&p.slug).cloned(),
                 }
             })
             .collect()

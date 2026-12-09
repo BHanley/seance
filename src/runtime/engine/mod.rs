@@ -160,6 +160,8 @@ pub struct Engine {
     grid_flush_pending: HashSet<String>,
     /// Preview line per pane, with its throttle clock (`GuiEvent::PaneLine`).
     pane_lines: HashMap<String, String>,
+    /// Agent panes kept open after dying right away (see `early_exit`).
+    early_dead: HashMap<String, seance_core::protocol::EarlyExit>,
     line_pushed_at: HashMap<String, Instant>,
     line_flush_pending: HashSet<String>,
     /// Last cells we broadcast per pane — enables row-damage frames + skip
@@ -254,6 +256,7 @@ impl Engine {
             last_record_grid: HashMap::new(),
             grid_flush_pending: HashSet::new(),
             pane_lines: HashMap::new(),
+            early_dead: HashMap::new(),
             line_pushed_at: HashMap::new(),
             line_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
@@ -340,6 +343,7 @@ impl Engine {
             last_record_grid: HashMap::new(),
             grid_flush_pending: HashSet::new(),
             pane_lines: HashMap::new(),
+            early_dead: HashMap::new(),
             line_pushed_at: HashMap::new(),
             line_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
@@ -511,6 +515,7 @@ impl Engine {
             last_record_grid: HashMap::new(),
             grid_flush_pending: HashSet::new(),
             pane_lines: HashMap::new(),
+            early_dead: HashMap::new(),
             line_pushed_at: HashMap::new(),
             line_flush_pending: HashSet::new(),
             last_grid_cells: HashMap::new(),
