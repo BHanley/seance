@@ -577,6 +577,7 @@ impl Engine {
             s.shutdown();
         }
         self.pane_busy.remove(slug);
+        self.picker_prompt.remove(slug);
         self.broadcast(crate::runtime::protocol::GuiEvent::PaneBusy {
             pane: slug.to_string(),
             busy: false,
