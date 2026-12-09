@@ -17,6 +17,12 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.39] — 2026-12-09
+
+### Changed
+- Queue: judge in-flight deliveries to woken panes; never re-paste a finished task
+- Chat: agy toggle goes to the lead, which hands it to the agy pane; rule line
+
 ## [0.28.38] — 2026-12-08
 
 ### Changed
