@@ -196,7 +196,7 @@ impl SeanceApp {
         )
     }
 
-    /// First run: six tiles. Tap one to turn it on or off.
+    /// First run: six tiles. Click one to turn it on or off.
     fn kit_tiles(&self, cx: &Context<Self>) -> AnyElement {
         let tiles = ITEMS.iter().enumerate().map(|(i, item)| {
             let item = *item;
@@ -261,7 +261,7 @@ impl SeanceApp {
                 div()
                     .text_sm()
                     .text_color(SeancePalette::text_dim())
-                    .child("Six extras. Tap one to see it and turn it on."),
+                    .child("Six extras. Click one to see it and turn it on."),
             )
             .child(div().flex().flex_row().flex_wrap().gap_3().children(tiles))
             .children(self.kit_error_line())
