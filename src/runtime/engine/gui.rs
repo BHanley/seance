@@ -826,41 +826,69 @@ impl Engine {
         });
     }
 
-    /// Claude asks about text style the first time it runs. Take its default
-    /// for the user, once, only while that exact question is on screen, and
-    /// say so in the pane's status line.
-    fn answer_claude_picker(&mut self, slug: &str, screen: &str) {
-        if self.picker_answered.contains(slug) || !super::comms::claude_text_style_picker(screen) {
+    /// Claude asks about text style the first time it runs. While that exact
+    /// question is on screen, flag the pane so the app can show its card. Seance
+    /// types nothing here: the person answers the card (`picker_reply`).
+    pub(super) fn watch_claude_picker(&mut self, slug: &str, screen: &str) {
+        if self.picker_answered.contains(slug) {
             return;
         }
-        let Some(pane) = self.panes.iter().find(|p| p.slug == slug) else {
-            return;
+        let claude = self
+            .panes
+            .iter()
+            .any(|p| p.slug == slug && p.command.to_ascii_lowercase().contains("claude"));
+        let at_picker = claude && super::comms::claude_text_style_picker(screen);
+        let changed = if at_picker {
+            self.picker_prompt.insert(slug.to_string())
+        } else {
+            self.picker_prompt.remove(slug)
         };
-        if !pane.command.to_ascii_lowercase().contains("claude") {
-            return;
+        if changed {
+            self.push_state_to_all();
         }
-        let Some(session) = pane.session.as_ref() else {
-            return;
-        };
-        session.write_bytes(b"\r".to_vec());
+    }
+
+    /// The card's answer. Continue presses Enter once, and only if the question
+    /// is still on screen; Pick a style myself types nothing. Either way the card
+    /// never comes back for this pane.
+    pub(super) fn picker_reply(&mut self, slug: &str, accept: bool) {
+        let live_screen = self.session_mut(slug).map(|s| s.live_screen_text());
+        let at_picker = live_screen
+            .as_deref()
+            .is_some_and(super::comms::claude_text_style_picker);
         self.picker_answered.insert(slug.to_string());
-        let note =
-            "Seance chose Claude's default text style (Auto). Change it with /theme in Claude."
-                .to_string();
-        self.statuses
-            .insert(slug.to_string(), ("idle".into(), Some(note.clone())));
-        self.broadcast(GuiEvent::Status {
-            slug: slug.to_string(),
-            state: "idle".into(),
-            note: Some(note),
-        });
+        self.picker_prompt.remove(slug);
+        if super::comms::reply_presses_enter(accept, at_picker) {
+            if let Some(session) = self
+                .panes
+                .iter()
+                .find(|p| p.slug == slug)
+                .and_then(|p| p.session.as_ref())
+            {
+                session.write_bytes(b"\r".to_vec());
+            }
+            let note =
+                "Seance chose Claude's default text style (Auto). Change it with /theme in Claude."
+                    .to_string();
+            self.statuses
+                .insert(slug.to_string(), ("idle".into(), Some(note.clone())));
+            self.broadcast(GuiEvent::Status {
+                slug: slug.to_string(),
+                state: "idle".into(),
+                note: Some(note),
+            });
+        }
         events::log(
             "daemon",
             None,
             Some(slug),
             "claude_picker",
-            "answered Claude's text style question with its default".to_string(),
+            format!(
+                "card answered: accept={accept}, enter pressed={}",
+                accept && at_picker
+            ),
         );
+        self.push_state_to_all();
     }
 
     fn push_line_now(&mut self, slug: &str) {
@@ -869,7 +897,7 @@ impl Engine {
             return;
         };
         self.line_pushed_at.insert(slug.to_string(), Instant::now());
-        self.answer_claude_picker(slug, &text);
+        self.watch_claude_picker(slug, &text);
         let line = seance_core::prompt::preview_line(&text.lines().collect::<Vec<_>>());
         if self.pane_lines.get(slug) == line.as_ref() {
             return;
@@ -1488,6 +1516,7 @@ impl Engine {
                     ports: self.pane_ports.get(&p.slug).cloned().unwrap_or_default(),
                     last_line: self.pane_lines.get(&p.slug).cloned(),
                     early_exit: self.early_dead.get(&p.slug).cloned(),
+                    picker_prompt: self.picker_prompt.contains(&p.slug),
                 }
             })
             .collect()
@@ -2119,6 +2148,11 @@ impl Engine {
                 if let Err(e) = self.open_port(&pane, port, &on) {
                     eprintln!("[seance] {e}");
                 }
+                None
+            }
+            GuiRequest::PickerReply { pane, accept } => {
+                self.touch_window(window_id);
+                self.picker_reply(&pane, accept);
                 None
             }
             GuiRequest::SetFocus { pane, workspace } => {
