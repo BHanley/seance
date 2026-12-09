@@ -585,7 +585,7 @@ impl SeanceApp {
                 div()
                     .text_sm()
                     .text_color(SeancePalette::text_dim())
-                    .child("Seance Custom"),
+                    .child("Your Seance helper"),
             )
             .child(section("LOOK"))
             .child(look)
@@ -615,7 +615,7 @@ impl SeanceApp {
                     if this.open_custom_with(p, window, cx) {
                         this.kit.view = KitView::Off;
                     } else {
-                        this.kit.error = Some("The Seance Custom circle is gone.".into());
+                        this.kit.error = Some("The Make it yours circle is gone.".into());
                     }
                     cx.notify();
                 }))
