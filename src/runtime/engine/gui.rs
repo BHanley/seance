@@ -845,7 +845,7 @@ impl Engine {
         session.write_bytes(b"\r".to_vec());
         self.picker_answered.insert(slug.to_string());
         let note =
-            "Seance chose Claude's default text style (Auto). Change it with /config in Claude."
+            "Seance chose Claude's default text style (Auto). Change it with /theme in Claude."
                 .to_string();
         self.statuses
             .insert(slug.to_string(), ("idle".into(), Some(note.clone())));
