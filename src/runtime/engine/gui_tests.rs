@@ -1998,6 +1998,12 @@ fn the_text_style_card_shows_at_the_picker_and_is_answered_once() {
         assert!(!eng.picker_prompt.contains(&slug));
         assert!(!eng.statuses.contains_key(&slug));
 
+        // A second reply, or one for a pane with no card up, does nothing.
+        eng.picker_reply(&slug, true);
+        eng.picker_reply("gone", true);
+        assert!(!eng.picker_answered.contains("gone"));
+        assert!(!eng.statuses.contains_key(&slug));
+
         let _ = std::fs::remove_dir_all(&scratch);
     });
 }
