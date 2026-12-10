@@ -119,7 +119,7 @@ was 3.3, which is why the fill is deeper.
 
 On the Chat rail the selected circle row takes the bubble's fill at 22%
 opacity and a 3 px bar of it on the left edge (absolute, so nothing shifts);
-schemes without `me_bubble` keep `surface`.
+schemes without `me_bubble` get the flame at 22% and a flame bar instead, on light and dark grounds.
 
 Label contrast on the skins (WCAG ratio against the textured ground: the
 mean ground, then its 95th-percentile brightest pixel; the tile math and
