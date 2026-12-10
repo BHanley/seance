@@ -329,8 +329,14 @@ fn item_row(it: &WeekItem, open: bool, on: &OnClick) -> gpui::Div {
                 .gap_0p5()
                 .child(
                     div()
+                        .id(SharedString::from(format!("wk-title-{}", it.key)))
                         .text_sm()
                         .text_color(SeancePalette::text())
+                        .when_some(it.links.first().map(|l| l.url.clone()), |d, url| {
+                            d.cursor_pointer()
+                                .hover(|s| s.underline())
+                                .on_click(move |_, _, _| crate::sysopen::open_detached(&url))
+                        })
                         .child(it.title.clone()),
                 )
                 .when(!sub.is_empty(), |d| {
