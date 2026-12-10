@@ -25,7 +25,7 @@ impl SeanceApp {
     /// panes run on the hub, not here) and once the check has passed.
     pub(super) fn start_first_run_check(&mut self, cx: &mut Context<Self>) {
         let local = cfg!(target_os = "macos") && crate::ACTIVE_TUNNEL.get().is_none();
-        if !local || claude_check::already_passed() {
+        if !local || claude_check::already_passed() || super::first_term::done() {
             return;
         }
         // Until it passes, nothing starts a Claude pane on its own.
