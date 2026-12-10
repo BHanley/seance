@@ -21,6 +21,7 @@ use super::views::ViewMode;
 use super::SeanceApp;
 
 const FLAG: &str = "first-run-terminal-done";
+const PICK: &str = "first-run-tool";
 pub(super) const SHELL: &str = "first-run-shell";
 const TICK: Duration = Duration::from_millis(400);
 /// Ticks (10 s) with no tool pane before it is started again.
@@ -77,6 +78,63 @@ impl Tool {
     fn pane_name(self) -> &'static str {
         self.bin()
     }
+
+    fn from_bin(s: &str) -> Option<Tool> {
+        Tool::ALL.into_iter().find(|t| t.bin() == s.trim())
+    }
+
+    /// The command a pane runs this tool with: the installed path when it has
+    /// no space in it (the agent is read from the command's first word).
+    pub(super) fn command(self) -> String {
+        local_bin(self)
+            .map(|p| p.to_string_lossy().into_owned())
+            .filter(|p| !p.contains(char::is_whitespace))
+            .unwrap_or_else(|| self.bin().to_string())
+    }
+}
+
+/// The tool that leads a circle Seance starts on its own. Claude unless the
+/// person picked agy or Codex at first run and has not added Claude since.
+pub(super) fn default_lead(picked: Option<Tool>, claude_passed: bool) -> Tool {
+    match picked {
+        Some(t) if t != Tool::Claude && !claude_passed => t,
+        _ => Tool::Claude,
+    }
+}
+
+pub(super) fn lead_tool() -> Tool {
+    let picked = crate::state::state_dir()
+        .ok()
+        .and_then(|d| std::fs::read_to_string(d.join(PICK)).ok())
+        .and_then(|s| Tool::from_bin(&s));
+    default_lead(picked, crate::claude_check::already_passed())
+}
+
+fn save_pick(tool: Tool) {
+    if let Ok(d) = crate::state::state_dir() {
+        let _ = std::fs::create_dir_all(&d);
+        let _ = std::fs::write(d.join(PICK), tool.bin());
+    }
+}
+
+/// Start `tool` as `ws`'s lead: Claude through the daemon's Claude start, the
+/// others as a pane named for the tool in the home folder.
+pub(super) fn start_tool(
+    client: &std::sync::Arc<crate::gui_client::GuiClient>,
+    tool: Tool,
+    ws: &str,
+) {
+    if tool == Tool::Claude {
+        let _ = client.start_claude(ws);
+        return;
+    }
+    let _ = client.spawn_pane(
+        tool.pane_name(),
+        Some("~".into()),
+        Some(tool.command()),
+        Some(ws.to_string()),
+        None,
+    );
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -419,23 +477,7 @@ impl SeanceApp {
     fn first_term_spawn_agent(&self, tool: Tool, ws: &str) {
         let client = std::sync::Arc::clone(&self.client);
         let ws = ws.to_string();
-        if tool == Tool::Claude {
-            std::thread::spawn(move || {
-                let _ = client.start_claude(&ws);
-            });
-            return;
-        }
-        let command = local_bin(tool)
-            .map(|p| p.to_string_lossy().into_owned())
-            .filter(|p| !p.contains(char::is_whitespace))
-            .unwrap_or_else(|| tool.bin().to_string());
-        let _ = client.spawn_pane(
-            tool.pane_name(),
-            Some("~".into()),
-            Some(command),
-            Some(ws),
-            None,
-        );
+        std::thread::spawn(move || start_tool(&client, tool, &ws));
     }
 
     /// One look. Returns false once the terminal is gone.
@@ -525,6 +567,7 @@ impl SeanceApp {
                     super::welcome::mark_seen_in(&d);
                 }
                 mark_done();
+                save_pick(tool);
                 // Another tool's person has no Claude set up: the Claude card
                 // comes on a later launch (the normal check). The hold ends
                 // either way so the app is not stuck.
@@ -797,6 +840,17 @@ fn candle_glow() -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_circles_use_the_picked_tool_until_claude_is_added() {
+        assert_eq!(default_lead(None, false), Tool::Claude);
+        assert_eq!(default_lead(Some(Tool::Claude), false), Tool::Claude);
+        assert_eq!(default_lead(Some(Tool::Codex), false), Tool::Codex);
+        assert_eq!(default_lead(Some(Tool::Agy), false), Tool::Agy);
+        assert_eq!(default_lead(Some(Tool::Codex), true), Tool::Claude);
+        assert_eq!(Tool::from_bin("codex\n"), Some(Tool::Codex));
+        assert_eq!(Tool::from_bin("nope"), None);
+    }
 
     #[test]
     fn only_a_new_standalone_install_sees_it() {
