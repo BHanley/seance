@@ -398,6 +398,9 @@ pub struct SeanceApp {
     welcome: welcome::Welcome,
     /// The "Update ready" bar.
     update: updatebar::UpdateUi,
+    /// The "notifications are off" bar was dismissed this launch.
+    #[cfg(target_os = "macos")]
+    notify_dismissed: bool,
     /// Host-provided menus (`menus[]` of ~/.config/seance/host.json) — chips
     /// that run a list command on click instead of being polled.
     host_menus: Vec<crate::host::HostMenuConfig>,
@@ -666,6 +669,8 @@ impl SeanceApp {
             afk: afk_ui::AfkUi::default(),
             welcome: welcome::Welcome::default(),
             update: updatebar::UpdateUi::default(),
+            #[cfg(target_os = "macos")]
+            notify_dismissed: false,
             host_menus: Vec::new(),
             host_menus_mtime: None,
             host_menus_checked: None,
@@ -692,6 +697,8 @@ impl SeanceApp {
             app.start_first_run_check(cx);
             app.start_relogin_watch(cx);
             app.start_update_checks(cx);
+            #[cfg(target_os = "macos")]
+            app.start_notify_watch(cx);
             app.start_welcome(cx);
             app.start_afk(cx);
         }
@@ -3724,6 +3731,16 @@ impl Render for SeanceApp {
             .children(self.render_phone(window, cx))
             .children(self.render_welcome(cx))
             .children(self.render_update_bar(cx))
+            .children({
+                #[cfg(target_os = "macos")]
+                {
+                    self.render_notify_off_bar(cx)
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    None::<gpui::AnyElement>
+                }
+            })
             .children(self.render_gui_menu(window, cx))
             .children(self.render_tasks_popover(window, cx))
             .children(self.render_kit(window, cx))
