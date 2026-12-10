@@ -208,6 +208,54 @@ pub(crate) fn launch_with_session(command: &str, cwd_raw: &str, session: &str) -
     }
 }
 
+/// Does a Claude settings file already run `seance ctl skill` at session start
+/// (the owner's `seance-context.sh` hook)? Then the pane must not get it twice.
+pub(crate) fn hook_gives_contract(settings: &str) -> bool {
+    settings.contains("ctl skill") || settings.contains("seance-context")
+}
+
+fn owner_hook_present() -> bool {
+    let dir = std::env::var("CLAUDE_CONFIG_DIR")
+        .unwrap_or_else(|_| shellexpand::tilde("~/.claude").into_owned());
+    ["settings.json", "settings.local.json"]
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(Path::new(&dir).join(f)).ok())
+        .any(|s| hook_gives_contract(&s))
+}
+
+/// The command with Seance's agent contract handed to a Claude launch: a
+/// per-launch `--settings` JSON whose SessionStart hook prints `ctl skill`,
+/// so Claude learns how to finish a task. Nothing is written to any settings
+/// file. Untouched: non-Claude panes, a launch that brings its own
+/// `--settings`, and a Claude whose settings already carry the hook.
+pub(crate) fn with_contract(command: &str, exe: &str, owner_hook: bool) -> String {
+    if Agent::of(command) != Some(Agent::Claude)
+        || owner_hook
+        || command.contains("--settings")
+        || exe.contains(['\'', '"', '\\'])
+    {
+        return command.to_string();
+    }
+    let json = format!(
+        r#"{{"hooks":{{"SessionStart":[{{"hooks":[{{"type":"command","command":"\"{exe}\" ctl skill"}}]}}]}}}}"#
+    );
+    match command.trim_start().split_once(char::is_whitespace) {
+        Some((first, rest)) => format!("{first} --settings '{json}' {rest}"),
+        None => format!("{} --settings '{json}'", command.trim()),
+    }
+}
+
+/// [`with_contract`] for this daemon, checking the real settings files.
+pub(crate) fn launch_with_contract(command: &str) -> String {
+    let exe = std::env::current_exe()
+        .map(|e| e.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if exe.is_empty() {
+        return command.to_string();
+    }
+    with_contract(command, &exe, owner_hook_present())
+}
+
 /// Rollout path → (thread id, is a subagent thread). Rollouts never change
 /// their first line, so this is safe to keep for the daemon's lifetime.
 pub(crate) type RolloutCache = HashMap<PathBuf, Option<(String, bool)>>;
@@ -393,6 +441,27 @@ mod tests {
         assert_eq!(split_session("claude --resume").1, None);
         assert_eq!(split_session("codex resume --last").1, None);
         assert_eq!(split_session("bash -l").1, None);
+    }
+
+    #[test]
+    fn a_claude_launch_gets_the_contract_hook_unless_one_is_there() {
+        let exe = "/Applications/Seance.app/Contents/MacOS/seance";
+        let got = with_contract("claude --session-id abc", exe, false);
+        assert!(got.starts_with("claude --settings '{\"hooks\""));
+        assert!(got.contains(&format!("\\\"{exe}\\\" ctl skill")));
+        assert!(got.ends_with("' --session-id abc"));
+        // The owner's own hook already prints it.
+        assert_eq!(with_contract("claude", exe, true), "claude");
+        assert!(hook_gives_contract(
+            r#""command": "\"$HOME/.claude/hooks/seance-context.sh\"""#
+        ));
+        assert!(!hook_gives_contract(r#"{"theme":"auto"}"#));
+        // Other panes, a launch with its own settings, an unquotable path.
+        assert_eq!(with_contract("bash -l", exe, false), "bash -l");
+        assert_eq!(with_contract("codex --yolo", exe, false), "codex --yolo");
+        let own = "claude --settings x.json";
+        assert_eq!(with_contract(own, exe, false), own);
+        assert_eq!(with_contract("claude", "/a b/it's", false), "claude");
     }
 
     #[test]

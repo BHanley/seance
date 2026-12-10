@@ -320,7 +320,9 @@ impl Engine {
         PtySession::spawn(
             slug.to_string(),
             SpawnConfig {
-                command: crate::agents::isolate_codex(command),
+                command: crate::agents::isolate_codex(&super::agent_session::launch_with_contract(
+                    command,
+                )),
                 cwd,
                 env,
                 cols: 100,
