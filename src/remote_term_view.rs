@@ -972,7 +972,7 @@ impl Render for OverviewThumb {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .bg(term_default_bg())
+            .bg(ground_bg())
             .child(
                 canvas(
                     move |bounds, window, cx| {
@@ -1207,7 +1207,7 @@ fn replay_shaped_paint(c: &ShapedPaintCache, window: &mut Window, cx: &mut App) 
         origin: point(px(c.origin_x), px(c.origin_y)),
         size: gpui::size(px(c.width), px(c.height)),
     };
-    window.paint_quad(fill(bounds, term_default_bg()));
+    window.paint_quad(fill(bounds, ground_bg()));
     for &(x, y, w, h, color) in &c.rects {
         window.paint_quad(fill(
             Bounds {
@@ -1326,6 +1326,13 @@ fn reply_fg() -> Hsla {
         t += 0.05;
     }
     mix(t.min(1.)).into()
+}
+
+fn ground_bg() -> Hsla {
+    if crate::term_font::overridden() {
+        return gpui::transparent_black();
+    }
+    term_default_bg()
 }
 
 fn term_default_bg() -> Hsla {
@@ -1465,8 +1472,7 @@ fn paint_grid(layout: &Layout, window: &mut Window, cx: &mut App) {
     let reshape_t0 = std::time::Instant::now();
 
     let origin = layout.bounds.origin;
-    let bg = term_default_bg();
-    window.paint_quad(fill(layout.bounds, bg));
+    window.paint_quad(fill(layout.bounds, ground_bg()));
 
     let cols = layout.snap.cols as usize;
     let rows = layout.snap.rows as usize;
@@ -1573,7 +1579,10 @@ fn paint_grid(layout: &Layout, window: &mut Window, cx: &mut App) {
                 style.fg = term_default_fg();
             }
 
-            if let Some(bgc) = style.bg {
+            let bgc = style
+                .bg
+                .filter(|c| !(crate::term_font::overridden() && *c == term_default_bg()));
+            if let Some(bgc) = bgc {
                 match rects.last_mut() {
                     Some(last)
                         if last.row == row

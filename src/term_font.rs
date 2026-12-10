@@ -76,9 +76,27 @@ pub fn font_family() -> &'static str {
         .unwrap_or_else(configured_family)
 }
 
+/// First-run terminal: a larger size, and a clear ground so its glow shows through. 0 = off.
+static OVERRIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_override(size: Option<f32>) {
+    OVERRIDE.store(
+        size.unwrap_or(0.0).to_bits(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+pub fn overridden() -> bool {
+    OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) != 0
+}
+
 /// Font size in GPUI pixels. The config is in points like Ghostty's: macOS
 /// draws a point as one logical pixel, Linux as 96/72 of one.
 pub fn font_size() -> f32 {
+    let o = f32::from_bits(OVERRIDE.load(std::sync::atomic::Ordering::Relaxed));
+    if o > 0.0 {
+        return o;
+    }
     match crate::term_config::get().font_size {
         Some(pt) if cfg!(target_os = "macos") => pt,
         Some(pt) => pt * 96.0 / 72.0,

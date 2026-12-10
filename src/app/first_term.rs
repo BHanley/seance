@@ -260,6 +260,9 @@ fn installed(tool: Tool) -> bool {
             .any(|d| Path::new(d).join(tool.bin()).is_file())
 }
 
+/// The mock draws the terminal at about twice the normal size.
+const TERM_SIZE: f32 = 20.;
+
 impl SeanceApp {
     /// Raise the terminal if this launch is the first. True when it is up (the
     /// old Claude card and the welcome cards then stay away).
@@ -277,6 +280,7 @@ impl SeanceApp {
         crate::claude_check::hold_new_claude(true);
         // Keys reach a pane only in Classic's focus rules; Chat on done.
         self.switch_view(ViewMode::Classic, false, cx);
+        crate::term_font::set_override(Some(TERM_SIZE));
         self.first_term = Some(FirstTerm {
             phase: Phase::Pick,
             tool: Tool::Claude,
@@ -464,6 +468,7 @@ impl SeanceApp {
         }
         let ws = ft.ws.clone();
         self.first_term = None;
+        crate::term_font::set_override(None);
         self.switch_view(ViewMode::Chat, true, cx);
         self.chat_select(&ws, window, cx);
     }
@@ -494,30 +499,38 @@ impl SeanceApp {
             .flex()
             .gap_3()
             .items_baseline()
-            .px_6()
-            .pt_4()
-            .child(div().font_bold().text_color(amber).child("seance"))
-            .child(div().text_sm().text_color(faint).child(title));
+            .px_8()
+            .pt_5()
+            .child(
+                div()
+                    .text_xl()
+                    .font_bold()
+                    .text_color(amber)
+                    .child("seance"),
+            )
+            .child(div().text_color(faint).child(title));
         let term = div()
             .flex_1()
             .min_h_0()
-            .px_6()
-            .py_4()
+            .px_16()
+            .py_6()
             .overflow_hidden()
             .children(pane);
         let helpers = (ft.phase != Phase::Pick).then(|| {
             div()
                 .absolute()
-                .bottom_6()
-                .left_6()
-                .right_6()
+                .bottom_8()
+                .left_16()
+                .right_16()
                 .flex()
                 .items_end()
                 .justify_between()
                 .child(
                     div()
-                        .px_4()
-                        .py_2()
+                        .px_5()
+                        .py_3()
+                        .text_lg()
+                        .shadow(vec![glow(0.25, 24.)])
                         .rounded_full()
                         .border_1()
                         .border_color(amber)
@@ -532,9 +545,10 @@ impl SeanceApp {
                         .gap_3()
                         .child(
                             div()
-                                .max_w(px(320.))
-                                .px_4()
-                                .py_3()
+                                .max_w(px(420.))
+                                .px_5()
+                                .py_4()
+                                .text_lg()
                                 .rounded_lg()
                                 .border_1()
                                 .border_color(rgb(0x4a3a28))
@@ -558,8 +572,8 @@ impl SeanceApp {
                     .flex_col()
                     .items_center()
                     .gap_1()
-                    .py_5()
-                    .rounded_lg()
+                    .py_8()
+                    .rounded_xl()
                     .border_1()
                     .border_color(if tool == ft.tool { amber } else { rgb(0x4a3a28) })
                     .bg(rgb(0x2a1f14))
@@ -580,23 +594,24 @@ impl SeanceApp {
                 .occlude()
                 .child(
                     div()
-                        .w(px(640.))
+                        .w(px(760.))
                         .flex()
                         .flex_col()
-                        .gap_4()
-                        .p_8()
-                        .rounded_xl()
+                        .gap_5()
+                        .p_10()
+                        .shadow(vec![glow(0.22, 60.)])
+                        .rounded_2xl()
                         .border_1()
                         .border_color(amber)
                         .bg(rgb(0x1c1510))
                         .child(
                             div()
-                                .text_2xl()
+                                .text_3xl()
                                 .font_bold()
                                 .text_color(amber)
                                 .child("What do you want to start?"),
                         )
-                        .child(div().text_color(faint).child(
+                        .child(div().text_lg().text_color(faint).child(
                             "Pick one. Seance opens it for you in the terminal behind this and gets it ready.",
                         ))
                         .child(div().flex().gap_3().children(Tool::ALL.map(card))),
@@ -610,7 +625,12 @@ impl SeanceApp {
                 .flex_1()
                 .flex()
                 .flex_col()
-                .bg(rgb(0x0b0806))
+                .bg(rgb(0x0d0a08))
+                .rounded(px(22.))
+                .overflow_hidden()
+                .border_1()
+                .border_color(rgb(0x3a2a18))
+                .child(candle_glow())
                 .child(header)
                 .child(term)
                 .children(helpers)
@@ -618,6 +638,43 @@ impl SeanceApp {
                 .into_any_element(),
         )
     }
+}
+
+fn glow(alpha: f32, blur: f32) -> gpui::BoxShadow {
+    gpui::BoxShadow {
+        color: gpui::hsla(0.09, 0.88, 0.58, alpha),
+        offset: gpui::point(px(0.), px(0.)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+        inset: false,
+    }
+}
+
+/// The mock's candlelight: a warm pool at the bottom edge over a dark brown ground.
+fn candle_glow() -> impl IntoElement {
+    use gpui::{linear_color_stop, linear_gradient};
+    let warm = |a: f32| gpui::hsla(0.09, 0.88, 0.58, a);
+    div()
+        .absolute()
+        .inset_0()
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(gpui::hsla(0.07, 0.35, 0.09, 1.0), 0.0),
+            linear_color_stop(gpui::hsla(0.07, 0.3, 0.05, 1.0), 1.0),
+        ))
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(px(300.))
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(warm(0.0), 0.0),
+                    linear_color_stop(warm(0.2), 1.0),
+                )),
+        )
 }
 
 #[cfg(test)]
