@@ -329,8 +329,20 @@ fn item_row(it: &WeekItem, open: bool, on: &OnClick) -> gpui::Div {
                 .gap_0p5()
                 .child(
                     div()
+                        .id(SharedString::from(format!("wk-title-{}", it.key)))
                         .text_sm()
                         .text_color(SeancePalette::text())
+                        .when_some(
+                            it.links
+                                .first()
+                                .map(|l| l.url.clone())
+                                .filter(|u| seance_core::openroute::is_web_link(u)),
+                            |d, url| {
+                                d.cursor_pointer()
+                                    .hover(|s| s.underline())
+                                    .on_click(move |_, _, _| crate::sysopen::open_detached(&url))
+                            },
+                        )
                         .child(it.title.clone()),
                 )
                 .when(!sub.is_empty(), |d| {
@@ -904,6 +916,13 @@ mod stills {
 
     struct Shot(Week, bool);
 
+    /// Where the pointer rests for the hover still, as env `WK_HOVER=x,y`.
+    fn hover_at() -> Option<Point<Pixels>> {
+        let v = std::env::var("WK_HOVER").ok()?;
+        let (x, y) = v.split_once(',')?;
+        Some(point(px(x.parse().ok()?), px(y.parse().ok()?)))
+    }
+
     impl Render for Shot {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             crate::theme::set_active_for_test("abyssal");
@@ -988,6 +1007,18 @@ mod stills {
             cx.update_window(win.into(), |_, window, cx| {
                 window.refresh();
                 window.draw(cx).clear();
+                if let Some(position) = hover_at() {
+                    window.dispatch_event(
+                        gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                            position,
+                            pressed_button: None,
+                            modifiers: Default::default(),
+                        }),
+                        cx,
+                    );
+                    window.refresh();
+                    window.draw(cx).clear();
+                }
             })
             .unwrap();
             let img = cx.capture_screenshot(win.into()).unwrap();
