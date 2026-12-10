@@ -18,16 +18,6 @@ pub(super) const SCAN_NOTE: &str =
 /// The Tailscale download page for the Mac.
 const DOWNLOAD_URL: &str = "https://tailscale.com/download/mac";
 
-/// Orb, the phone app that runs on its own, for people who won't use Tailscale.
-const ORB_URL: &str = "https://orb.bike.rodeo/#get";
-
-/// The first screen offers Tailscale or Orb while Tailscale is not on this
-/// Mac and nobody has picked Tailscale yet. Anyone whose Tailscale is already
-/// installed goes straight to the steps.
-pub(super) fn show_chooser(g: &Guide, chose_tailscale: bool) -> bool {
-    !g.installed && !chose_tailscale
-}
-
 #[derive(Default)]
 pub(super) struct Phone {
     pub open: bool,
@@ -37,8 +27,6 @@ pub(super) struct Phone {
     /// Step (c) can't be detected unless the phone shows in the tailnet: the
     /// person says it is done.
     pub phone_done: bool,
-    /// "Set up with Tailscale" was pressed on the first screen.
-    pub chose_tailscale: bool,
     /// What the last button said (an error, or the one-time Serve prompt).
     pub note: Option<String>,
     /// The page that turns Serve/HTTPS on for this tailnet, once, when asked.
@@ -467,51 +455,6 @@ impl SeanceApp {
             );
             return Some(self.phone_shell(card, window, cx));
         }
-        if show_chooser(g, self.phone.chose_tailscale) {
-            card = card
-                .child(
-                    div()
-                        .w_full()
-                        .text_xs()
-                        .text_color(SeancePalette::text_faint())
-                        .child("Pick how your phone reaches this Mac."),
-                )
-                .child(row(
-                    false,
-                    "Tailscale (about 5 minutes)",
-                    "Seance sets up the phone link and the phone chat for you. Needs a free \
-                     Tailscale account."
-                        .into(),
-                    None,
-                    vec![
-                        button("phone-pick-ts", "Set up with Tailscale".into(), true)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.phone.chose_tailscale = true;
-                                cx.notify();
-                            }))
-                            .into_any_element(),
-                    ],
-                ))
-                .child(row(
-                    false,
-                    "Orb (no Tailscale)",
-                    "A separate phone app that runs on its own, so you don't need Tailscale."
-                        .into(),
-                    None,
-                    vec![button("phone-get-orb", "Get Orb".into(), false)
-                        .on_click(cx.listener(|_, _, _, _| crate::sysopen::open_detached(ORB_URL)))
-                        .into_any_element()],
-                ))
-                .child(div().flex().flex_row().pt_1().child(
-                    button("phone-skip", "Skip".into(), false).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.phone.open = false;
-                            cx.notify();
-                        },
-                    )),
-                ));
-            return Some(self.phone_shell(card, window, cx));
-        }
         card = card.child(
             div()
                 .w_full()
@@ -827,15 +770,6 @@ mod tests {
             port: 9667,
             ..Default::default()
         }
-    }
-
-    #[test]
-    fn the_chooser_shows_only_until_tailscale_is_there_or_picked() {
-        let mut g = guide();
-        assert!(show_chooser(&g, false));
-        assert!(!show_chooser(&g, true));
-        g.installed = true;
-        assert!(!show_chooser(&g, false));
     }
 
     #[test]
