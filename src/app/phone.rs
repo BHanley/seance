@@ -444,7 +444,7 @@ impl SeanceApp {
                     .text_color(SeancePalette::text_dim())
                     .child("Checking..."),
             );
-            return Some(self.phone_shell(card, window, cx));
+            return Some(self.phone_shell(card, false, window, cx));
         };
         if !g.bundled {
             card = card.child(
@@ -453,16 +453,17 @@ impl SeanceApp {
                     .text_color(SeancePalette::text_dim())
                     .child("This build of Seance does not include the phone chat."),
             );
-            return Some(self.phone_shell(card, window, cx));
+            return Some(self.phone_shell(card, false, window, cx));
         }
         card = card.child(
             div()
                 .w_full()
-                .text_xs()
-                .text_color(SeancePalette::text_faint())
+                .text_sm()
+                .text_color(SeancePalette::text_dim())
                 .child(
-                    "Your phone reaches Seance over Tailscale, a private network that \
-                     is free for one person. Only you can open it.",
+                    "This takes about 5 minutes and needs Tailscale, a free private \
+                     network that only you can join. Seance works fine without it: you \
+                     can set this up any time from Settings.",
                 ),
         );
         let enable_url = self.phone.enable_url.clone();
@@ -604,7 +605,7 @@ impl SeanceApp {
                 .text_color(SeancePalette::text_faint())
                 .child("Your phone reaches Seance only while this Mac is awake."),
         );
-        Some(self.phone_shell(card, window, cx))
+        Some(self.phone_shell(card, true, window, cx))
     }
 
     /// The card: sized to the window, the steps scrolling inside it with a
@@ -613,6 +614,7 @@ impl SeanceApp {
     fn phone_shell(
         &self,
         content: gpui::Div,
+        skippable: bool,
         window: &Window,
         cx: &Context<Self>,
     ) -> gpui::AnyElement {
@@ -689,9 +691,29 @@ impl SeanceApp {
                             .flex()
                             .flex_row()
                             .justify_end()
+                            .gap_2()
                             .px_4()
                             .pb_3()
                             .pt_1()
+                            .when(skippable, |d| {
+                                d.child(
+                                    div()
+                                        .id("phone-skip")
+                                        .px_3()
+                                        .py_1()
+                                        .rounded_md()
+                                        .text_sm()
+                                        .cursor_pointer()
+                                        .bg(SeancePalette::surface())
+                                        .text_color(SeancePalette::text())
+                                        .hover(|s| s.bg(SeancePalette::border()))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.phone.open = false;
+                                            cx.notify();
+                                        }))
+                                        .child("Skip, use the Mac only"),
+                                )
+                            })
                             .child(
                                 div()
                                     .id("phone-close")
