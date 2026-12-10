@@ -478,6 +478,11 @@ fn glow_below(wants: &[bool], bottom: Option<usize>) -> bool {
     bottom.is_some_and(|b| wants.iter().skip(b + 1).any(|w| *w))
 }
 
+/// The top glow: the same, for a row above the first one in view.
+fn glow_above(wants: &[bool], top: Option<usize>) -> bool {
+    top.is_some_and(|t| wants.iter().take(t).any(|w| *w))
+}
+
 /// The glow's strength: a slow breath, or a still mid-point under Reduce motion.
 fn glow_alpha(now: u64, still: bool) -> f32 {
     const PERIOD_MS: f32 = 2800.;
@@ -488,23 +493,19 @@ fn glow_alpha(now: u64, still: bool) -> f32 {
     0.14 + 0.26 * (0.5 - 0.5 * phase.cos())
 }
 
-/// The glow along the list's bottom edge: the theme's highlight color (the
-/// recolored plate where the scheme has one, else the flame) fading in upward.
-fn glow_layer(now: u64, still: bool) -> gpui::Div {
+/// The glow along the list's bottom (or top) edge: the theme's highlight color
+/// (the recolored plate where the scheme has one, else the flame) fading in
+/// toward the edge.
+fn glow_layer(now: u64, still: bool, top: bool) -> gpui::Div {
     let fill = row_plate(crate::theme::active())
         .map(|b| hex(b.bg))
         .unwrap_or_else(SeancePalette::flame);
-    div()
-        .absolute()
-        .bottom_0()
-        .left_0()
-        .right_0()
-        .h(px(36.))
-        .bg(gpui::linear_gradient(
-            180.,
-            gpui::linear_color_stop(fill.opacity(0.), 0.),
-            gpui::linear_color_stop(fill.opacity(glow_alpha(now, still)), 1.),
-        ))
+    let edge = div().absolute().left_0().right_0().h(px(36.));
+    (if top { edge.top_0() } else { edge.bottom_0() }).bg(gpui::linear_gradient(
+        if top { 0. } else { 180. },
+        gpui::linear_color_stop(fill.opacity(0.), 0.),
+        gpui::linear_color_stop(fill.opacity(glow_alpha(now, still)), 1.),
+    ))
 }
 
 /// The selected circle row's fill: the recolored bubble's fill washed thin
@@ -3567,7 +3568,8 @@ impl SeanceApp {
             seen.contains(&i)
                 && matches!(item, ListItem::Nested(_, Nest::Host { working, .. }) if *working > 0)
         });
-        let glow = self.list_glow(&items);
+        let (above, below) = self.list_glow(&items);
+        let glow = above || below;
         self.chat.frames = chat_frames(
             crew,
             party,
@@ -3777,11 +3779,15 @@ impl SeanceApp {
         items
     }
 
-    /// Does a row below the fold of the list need a look: unread, a pane
-    /// asking for the human, or a folded host with a kid that has unread?
-    fn list_glow(&self, items: &[ListItem]) -> bool {
+    /// Does a row above or below the fold of the list need a look: unread, a
+    /// pane asking for the human, or a folded host with a kid that has unread?
+    fn list_glow(&self, items: &[ListItem]) -> (bool, bool) {
         let list = &self.chat.list_scroll;
-        let bottom = list.bounds_for_item(0).map(|_| list.bottom_item());
+        let laid_out = list.bounds_for_item(0).is_some();
+        let (top, bottom) = (
+            laid_out.then(|| list.top_item()),
+            laid_out.then(|| list.bottom_item()),
+        );
         let hits = self.chat.hits.as_ref().map_or(0, |h| h.len());
         let lead = if hits > 0 { hits + 1 } else { 0 }
             + usize::from(
@@ -3799,11 +3805,11 @@ impl SeanceApp {
             }
             _ => false,
         }));
-        glow_below(&wants, bottom)
+        (glow_above(&wants, top), glow_below(&wants, bottom))
     }
 
     fn render_chat_list(&self, items: Vec<ListItem>, cx: &Context<Self>) -> AnyElement {
-        let glow = self.list_glow(&items);
+        let (glow_top, glow_bottom) = self.list_glow(&items);
         let mut col = div()
             .id("chat-list")
             .flex_1()
@@ -3911,7 +3917,12 @@ impl SeanceApp {
                     .flex()
                     .flex_col()
                     .child(col)
-                    .when(glow, |d| d.child(glow_layer(now_ms(), cx.reduce_motion()))),
+                    .when(glow_top, |d| {
+                        d.child(glow_layer(now_ms(), cx.reduce_motion(), true))
+                    })
+                    .when(glow_bottom, |d| {
+                        d.child(glow_layer(now_ms(), cx.reduce_motion(), false))
+                    }),
             )
             .when(crate::skin::torches(), |d| {
                 let frame = self.torch_frame;
@@ -5994,7 +6005,7 @@ impl SeanceApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{circle_drop, copy_choice, glow_below, space_key, CircleDrop};
+    use super::{circle_drop, copy_choice, glow_above, glow_below, space_key, CircleDrop};
 
     #[test]
     fn glow_shows_only_for_a_row_below_the_last_one_in_view() {
@@ -6008,6 +6019,19 @@ mod tests {
         // Nothing needs a look, or the list hasn't been laid out.
         assert!(!glow_below(&[false; 4], Some(0)));
         assert!(!glow_below(&wants, None));
+    }
+
+    #[test]
+    fn glow_shows_at_the_top_for_a_row_above_the_first_one_in_view() {
+        let wants = [true, false, false, true];
+        // Row 0 needs a look and is above the first row in view (2).
+        assert!(glow_above(&wants, Some(2)));
+        // Scrolled to the top: nothing above, the glow stops.
+        assert!(!glow_above(&wants, Some(0)));
+        // A needy row in view or below doesn't count.
+        assert!(!glow_above(&[false, false, true], Some(2)));
+        assert!(!glow_above(&[false; 4], Some(3)));
+        assert!(!glow_above(&wants, None));
     }
 
     #[test]
