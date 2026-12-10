@@ -152,6 +152,110 @@ impl SeanceApp {
         .detach();
     }
 
+    /// Re-read the Mac's notification switch for Seance every half minute, so
+    /// the "off" bar follows a change made in System Settings.
+    #[cfg(target_os = "macos")]
+    pub(super) fn start_notify_watch(&mut self, cx: &mut Context<Self>) {
+        if !crate::mac_notify::available() {
+            return;
+        }
+        cx.spawn(async move |this, cx| loop {
+            crate::mac_notify::refresh();
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(30))
+                .await;
+            let Some(this) = this.upgrade() else { break };
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+
+    /// "Notifications are off for Seance": a bar like Update ready, shown only
+    /// while the Mac has them switched off. Dismiss hides it until next launch.
+    #[cfg(target_os = "macos")]
+    pub(super) fn render_notify_off_bar(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
+        let denied = crate::mac_notify::authorization() == Some(crate::mac_notify::Auth::Denied);
+        if !notify_off_shows(denied, self.notify_dismissed) {
+            return None;
+        }
+        let button = |id: &'static str, label: &'static str, accent: bool| {
+            div()
+                .id(id)
+                .flex_none()
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .text_sm()
+                .cursor_pointer()
+                .bg(SeancePalette::surface())
+                .text_color(if accent {
+                    SeancePalette::flame()
+                } else {
+                    SeancePalette::text_dim()
+                })
+                .hover(|s| s.bg(SeancePalette::border()))
+                .child(label)
+        };
+        // Sits above the Update ready bar when both show.
+        let lift = if matches!(self.update, UpdateUi::Off) {
+            0.
+        } else {
+            72.
+        };
+        Some(
+            bar_shell()
+                .id("notify-off-bar")
+                .bottom(px(lift))
+                .child(
+                    div()
+                        .max_w(px(640.))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_3()
+                        .px_3()
+                        .py_2()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(SeancePalette::flame_dim())
+                        .bg(SeancePalette::bg_elevated())
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .text_color(SeancePalette::text())
+                                        .child("Notifications are off for Seance"),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(SeancePalette::text_dim())
+                                        .child("You won't see banners when a pane needs you."),
+                                ),
+                        )
+                        .child(
+                            button("notify-open", "Open Notification Settings", true)
+                                .on_click(|_, _, _| crate::mac_notify::open_settings()),
+                        )
+                        .child(
+                            button("notify-dismiss", "Dismiss", false).on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.notify_dismissed = true;
+                                    cx.notify();
+                                },
+                            )),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn render_update_bar(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
         let (text, button, error) = match &self.update {
             UpdateUi::Off => return None,
@@ -246,6 +350,13 @@ fn plain_update_error(raw: &str) -> String {
     }
 }
 
+/// The "notifications are off" bar shows only while the Mac has them off and
+/// the owner hasn't dismissed it this launch.
+#[cfg(target_os = "macos")]
+fn notify_off_shows(denied: bool, dismissed: bool) -> bool {
+    denied && !dismissed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,5 +411,16 @@ mod tests {
             bar.top() >= gpui::px(0.),
             "bar is above the window: {bar:?}"
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_notify_off_bar_shows_only_while_denied_and_not_dismissed() {
+        assert!(notify_off_shows(true, false));
+        assert!(
+            !notify_off_shows(false, false),
+            "allowed or unknown: no bar"
+        );
+        assert!(!notify_off_shows(true, true), "Dismiss hides it");
     }
 }
