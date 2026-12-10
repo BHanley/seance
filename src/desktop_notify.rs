@@ -1,9 +1,10 @@
 //! Desktop notifications for attention routing (needs-human / ask).
 //!
-//! Fire-and-forget `notify-send` on Linux. On macOS, `terminal-notifier` when
-//! installed (a click brings Seance forward and selects the pane), else
-//! `osascript` (a click opens Script Editor, which owns those notifications).
-//! Silent no-op if the binary is missing.
+//! Fire-and-forget `notify-send` on Linux. On macOS, Seance's own banners
+//! (`mac_notify`, so the permission box and banners say "Seance"), else
+//! `terminal-notifier` when installed (a click brings Seance forward and
+//! selects the pane), else `osascript` (a click opens Script Editor, which
+//! owns those notifications). Silent no-op if the binary is missing.
 
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -74,7 +75,8 @@ fn post(last_ms: &AtomicU64, pane: Option<&str>, summary: &str, body: &str, soun
     let sound = sound.map(str::to_string);
     std::thread::spawn(move || {
         if cfg!(target_os = "macos") {
-            if mac_terminal_notifier(pane.as_deref(), &summary, &body, sound.as_deref()) {
+            #[cfg(target_os = "macos")]
+            if mac_dispatch(pane.as_deref(), &summary, &body, sound.as_deref()) {
                 return;
             }
             // Quotes are escaped for the AppleScript string literals.
@@ -111,6 +113,60 @@ fn post(last_ms: &AtomicU64, pane: Option<&str>, summary: &str, body: &str, soun
     });
 }
 
+/// Where a macOS banner goes. Seance's own first; terminal-notifier for
+/// people who have it, also when they turned Seance's banners off (it is a
+/// separate app with its own switch); osascript only when nothing better
+/// exists. Denied with no terminal-notifier posts nothing: osascript would
+/// ask a second permission under another app's name.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MacRoute {
+    Native,
+    TerminalNotifier,
+    Osascript,
+    Nothing,
+}
+
+#[cfg(target_os = "macos")]
+use crate::mac_notify::Auth;
+
+/// True when the banner is handled (posted, or deliberately not posted);
+/// false means osascript is the last resort.
+#[cfg(target_os = "macos")]
+fn mac_dispatch(pane: Option<&str>, summary: &str, body: &str, sound: Option<&str>) -> bool {
+    let has_tn = terminal_notifier().is_some();
+    // Read fresh each time: a switch flipped in System Settings counts at once.
+    let mut auth = crate::mac_notify::status_now();
+    let mut route = mac_route(auth, has_tn);
+    if route == MacRoute::Native {
+        let group = pane.map(|p| format!("seance-{p}"));
+        if crate::mac_notify::post(group.as_deref(), pane, summary, body, sound) {
+            if let Some(g) = group {
+                POSTED.lock().unwrap_or_else(|e| e.into_inner()).insert(g);
+            }
+            return true;
+        }
+        // Not posted: the box was refused, or the call failed.
+        auth = crate::mac_notify::authorization();
+        route = mac_route(auth.filter(|a| *a == Auth::Denied), has_tn);
+    }
+    match route {
+        MacRoute::Nothing => true,
+        MacRoute::TerminalNotifier => mac_terminal_notifier(pane, summary, body, sound),
+        _ => false,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn mac_route(auth: Option<Auth>, has_terminal_notifier: bool) -> MacRoute {
+    match (auth, has_terminal_notifier) {
+        (Some(Auth::Allowed | Auth::NotDetermined), _) => MacRoute::Native,
+        (Some(Auth::Denied), true) | (None, true) => MacRoute::TerminalNotifier,
+        (Some(Auth::Denied), false) => MacRoute::Nothing,
+        (None, false) => MacRoute::Osascript,
+    }
+}
+
 /// Apps opened from Finder don't get Homebrew on PATH, so check its
 /// prefixes first.
 fn terminal_notifier() -> Option<std::path::PathBuf> {
@@ -125,7 +181,7 @@ static POSTED: std::sync::Mutex<std::collections::BTreeSet<String>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
 
 /// The human read `pane`: take its banner out of Notification Center.
-/// macOS with terminal-notifier only.
+/// macOS only.
 pub fn clear_pane(pane: &str) {
     if !cfg!(target_os = "macos") {
         return;
@@ -139,6 +195,8 @@ pub fn clear_pane(pane: &str) {
     {
         return;
     }
+    #[cfg(target_os = "macos")]
+    crate::mac_notify::remove(&group);
     let Some(bin) = terminal_notifier() else {
         return;
     };
@@ -562,6 +620,30 @@ pub fn ask(from: &str, question: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn banners_go_native_first_then_terminal_notifier_then_osascript() {
+        for has_tn in [false, true] {
+            assert_eq!(mac_route(Some(Auth::Allowed), has_tn), MacRoute::Native);
+            assert_eq!(
+                mac_route(Some(Auth::NotDetermined), has_tn),
+                MacRoute::Native
+            );
+        }
+        assert_eq!(mac_route(None, true), MacRoute::TerminalNotifier);
+        assert_eq!(mac_route(None, false), MacRoute::Osascript);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn denied_never_reaches_osascript() {
+        assert_eq!(
+            mac_route(Some(Auth::Denied), true),
+            MacRoute::TerminalNotifier
+        );
+        assert_eq!(mac_route(Some(Auth::Denied), false), MacRoute::Nothing);
+    }
 
     #[test]
     fn system_device_uid_picks_nssound() {
