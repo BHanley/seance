@@ -21,6 +21,9 @@ const CHUNK_BYTES: u64 = 1024 * 1024;
 /// What the engine knows about one lead, gathered under its lock.
 pub(crate) struct LocalChatLook {
     pub claude: bool,
+    /// An agy or Codex pane: Chat can type into it, but it has no Claude
+    /// transcript to read.
+    pub agent: bool,
     pub path: Option<PathBuf>,
     pub activity: String,
     pub evidence: Option<String>,
@@ -35,13 +38,19 @@ pub(crate) struct LocalChatLook {
 /// Who Chat talks to in a circle: a lead that was set wins (Brian's own
 /// setup, as before); otherwise the Claude in the circle used most recently,
 /// the earliest-listed one on a tie. `claudes` is (pane, last used ms) for
-/// every pane that is a Claude, agent or hosted.
-pub(crate) fn pick_local_lead(set: Option<&str>, claudes: &[(String, u64)]) -> Option<String> {
+/// every pane that is a Claude, agent or hosted. With no Claude in the circle,
+/// the same rule over `others` (agy and Codex panes) so a person who started
+/// one of those first still has someone to talk to.
+pub(crate) fn pick_local_lead(
+    set: Option<&str>,
+    claudes: &[(String, u64)],
+    others: &[(String, u64)],
+) -> Option<String> {
     if let Some(l) = set {
         return Some(l.to_string());
     }
-    claudes
-        .iter()
+    let pool = if claudes.is_empty() { others } else { claudes };
+    pool.iter()
         .enumerate()
         .max_by_key(|(i, (_, used))| (*used, std::cmp::Reverse(*i)))
         .map(|(_, (slug, _))| slug.clone())
@@ -125,24 +134,35 @@ impl Engine {
                 .iter()
                 .any(|p| &p.slug == *l && p.workspace == circle)
         });
-        let claudes: Vec<(String, u64)> = self
+        let used = |p: &super::EnginePane| {
+            (
+                p.slug.clone(),
+                self.pane_busy_at.get(&p.slug).copied().unwrap_or(0),
+            )
+        };
+        let looks: Vec<_> = self
             .panes
             .iter()
             .filter(|p| p.workspace == circle && p.kind != "file")
-            .filter(|p| self.local_chat_look(&p.slug).claude)
-            .map(|p| {
-                (
-                    p.slug.clone(),
-                    self.pane_busy_at.get(&p.slug).copied().unwrap_or(0),
-                )
-            })
+            .map(|p| (p, self.local_chat_look(&p.slug)))
             .collect();
-        pick_local_lead(set.map(String::as_str), &claudes)
+        let claudes: Vec<_> = looks
+            .iter()
+            .filter(|(_, l)| l.claude)
+            .map(|(p, _)| used(p))
+            .collect();
+        let others: Vec<_> = looks
+            .iter()
+            .filter(|(_, l)| l.agent)
+            .map(|(p, _)| used(p))
+            .collect();
+        pick_local_lead(set.map(String::as_str), &claudes, &others)
     }
 
     pub(crate) fn local_chat_look(&self, pane: &str) -> LocalChatLook {
         let none = LocalChatLook {
             claude: false,
+            agent: false,
             path: None,
             activity: "unknown".into(),
             evidence: None,
@@ -174,7 +194,20 @@ impl Engine {
             _ => None,
         };
         if path.is_none() {
-            return none;
+            // agy and Codex: no transcript, but the screen says busy or idle.
+            let other = crate::agents::runs_agy(&p.command)
+                || matches!(Agent::of(&p.command), Some(Agent::Codex));
+            let Some(s) = p.session.as_ref().filter(|_| other && !p.asleep) else {
+                return none;
+            };
+            let screen = s.live_screen_text();
+            let state = seance_core::agent_state::classify(&screen, s.title().as_deref());
+            return LocalChatLook {
+                agent: true,
+                activity: state.activity.as_str().into(),
+                evidence: state.evidence,
+                ..none
+            };
         }
         let Some(s) = p.session.as_ref().filter(|_| !p.asleep) else {
             return LocalChatLook {
@@ -209,6 +242,7 @@ pub(crate) fn local_chat_reply(
 ) -> serde_json::Value {
     let mut out = json!({
         "claude": look.claude,
+        "agent": look.agent,
         "activity": look.activity,
         "evidence": look.evidence,
         "prompt": look.prompt,
@@ -292,31 +326,48 @@ mod tests {
     #[test]
     fn with_no_lead_chat_uses_the_circles_own_claude() {
         // No Claude in the circle: nobody to talk to.
-        assert_eq!(pick_local_lead(None, &[]), None);
+        assert_eq!(pick_local_lead(None, &[], &[]), None);
         // One Claude: that one.
         assert_eq!(
-            pick_local_lead(None, &claudes(&[("cl", 0)])).as_deref(),
+            pick_local_lead(None, &claudes(&[("cl", 0)]), &[]).as_deref(),
             Some("cl")
         );
         // Several: the most recently used; the first listed on a tie.
         let several = claudes(&[("a", 10), ("b", 30), ("c", 20)]);
-        assert_eq!(pick_local_lead(None, &several).as_deref(), Some("b"));
+        assert_eq!(pick_local_lead(None, &several, &[]).as_deref(), Some("b"));
         let tied = claudes(&[("a", 5), ("b", 5)]);
-        assert_eq!(pick_local_lead(None, &tied).as_deref(), Some("a"));
+        assert_eq!(pick_local_lead(None, &tied, &[]).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn an_agy_or_codex_pane_leads_only_when_the_circle_has_no_claude() {
+        let others = claudes(&[("agy", 10), ("codex", 30)]);
+        assert_eq!(
+            pick_local_lead(None, &[], &others).as_deref(),
+            Some("codex")
+        );
+        // A Claude in the circle still wins over a more recent agy or Codex.
+        let cl = claudes(&[("cl", 1)]);
+        assert_eq!(pick_local_lead(None, &cl, &others).as_deref(), Some("cl"));
+        assert_eq!(pick_local_lead(None, &[], &[]), None);
     }
 
     #[test]
     fn a_lead_that_was_set_wins() {
         let several = claudes(&[("a", 10), ("b", 30)]);
-        assert_eq!(pick_local_lead(Some("a"), &several).as_deref(), Some("a"));
+        assert_eq!(
+            pick_local_lead(Some("a"), &several, &[]).as_deref(),
+            Some("a")
+        );
         // Even a lead that is not a Claude, exactly as before: the round then
         // says there is no Claude to read.
-        assert_eq!(pick_local_lead(Some("sh"), &[]).as_deref(), Some("sh"));
+        assert_eq!(pick_local_lead(Some("sh"), &[], &[]).as_deref(), Some("sh"));
     }
 
     fn look(path: PathBuf) -> LocalChatLook {
         LocalChatLook {
             claude: true,
+            agent: false,
             path: Some(path),
             activity: "idle".into(),
             evidence: None,

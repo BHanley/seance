@@ -25,6 +25,8 @@ pub(super) const SHELL: &str = "first-run-shell";
 const TICK: Duration = Duration::from_millis(400);
 /// Ticks (10 s) with no tool pane before it is started again.
 const RESTART_AFTER: u8 = 25;
+/// Ticks (1.2 s) a stopped install must look stopped before Try again shows.
+const FAILED_AFTER: u8 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tool {
@@ -98,6 +100,12 @@ pub(super) struct FirstTerm {
     idle: u8,
     /// Looks in a row that found no tool pane after it was started.
     gone: u8,
+    /// The shell has been on screen at least once.
+    shell_seen: bool,
+    /// Looks in a row that found the install stopped without the tool.
+    stalled: u8,
+    /// The install stopped or the shell quit: the Try again button shows.
+    failed: bool,
 }
 
 /// Only the standalone Mac build, once, and never for someone who already got
@@ -151,6 +159,26 @@ pub(super) fn next(
     }
 }
 
+/// The install ended without the tool: the shell is back at its prompt after
+/// the line was typed, or the shell itself is gone.
+pub(super) fn install_stalled(
+    typed: bool,
+    installed: bool,
+    shell_ready: bool,
+    shell_present: bool,
+    shell_seen: bool,
+) -> bool {
+    !installed && ((typed && shell_ready) || (shell_seen && !shell_present))
+}
+
+/// What finishing first run does with Claude: only a Claude pick counts as
+/// Claude set up, and the hold on new Claude panes is released for every pick
+/// (an agy or Codex person would otherwise be stuck with no Claude starts).
+/// Returns (claude set up, release the hold).
+pub(super) fn on_done(tool: Tool) -> (bool, bool) {
+    (tool == Tool::Claude, true)
+}
+
 /// Codex's installer ends on "Start Codex now? [y/N]" and waits.
 fn asks_to_start(screen: &str) -> bool {
     screen
@@ -180,8 +208,14 @@ fn at_shell_prompt(screen: &str) -> bool {
 
 /// The two helper lines under the terminal: what the person should do, and
 /// what the creature says. Both must be true of the screen.
-pub(super) fn hint(tool: Tool, phase: Phase, screen: &str) -> (String, String) {
+pub(super) fn hint(tool: Tool, phase: Phase, screen: &str, failed: bool) -> (String, String) {
     let n = tool.name();
+    if failed {
+        return (
+            format!("The {n} install did not finish."),
+            "Press Try again and Seance types it once more.".into(),
+        );
+    }
     if phase == Phase::Install {
         return (
             "Seance typed this for you. Nothing to do yet.".into(),
@@ -292,6 +326,9 @@ impl SeanceApp {
             declined: false,
             idle: 0,
             gone: 0,
+            shell_seen: false,
+            stalled: 0,
+            failed: false,
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx| loop {
             cx.background_executor().timer(TICK).await;
@@ -345,6 +382,26 @@ impl SeanceApp {
         cx.notify();
     }
 
+    /// Try again: a fresh shell, and the install line typed once more.
+    pub(super) fn first_term_retry(&mut self, cx: &mut Context<Self>) {
+        let Some(ft) = self.first_term.as_mut().filter(|f| f.failed) else {
+            return;
+        };
+        let ws = ft.ws.clone();
+        ft.typed = false;
+        ft.declined = false;
+        ft.shell_seen = false;
+        ft.stalled = 0;
+        ft.failed = false;
+        if let Some(old) = self.pane_slug(&ws, SHELL) {
+            let _ = self.client.kill(&old);
+        }
+        let _ = self
+            .client
+            .spawn_pane(SHELL, Some("~".into()), None, Some(ws), None);
+        cx.notify();
+    }
+
     fn first_term_spawn_agent(&self, tool: Tool, ws: &str) {
         let client = std::sync::Arc::clone(&self.client);
         let ws = ws.to_string();
@@ -391,6 +448,17 @@ impl SeanceApp {
             reached_prompt(tool, &self.pane_screen(a, cx), title.as_deref())
         });
         let ft = self.first_term.as_mut().unwrap();
+        ft.shell_seen |= shell.is_some();
+        let stalled_now = phase == Phase::Install
+            && install_stalled(
+                typed,
+                installed(tool),
+                shell_ready,
+                shell.is_some(),
+                ft.shell_seen,
+            );
+        ft.stalled = if stalled_now { ft.stalled + 1 } else { 0 };
+        ft.failed = ft.stalled >= FAILED_AFTER;
         // The tool was quit (exit, Ctrl+C) or never came up: start it again.
         ft.gone = if phase == Phase::Agent && agent.is_none() {
             ft.gone + 1
@@ -409,7 +477,14 @@ impl SeanceApp {
             .is_some_and(|s| asks_to_start(&self.pane_screen(s, cx)));
         let ft = self.first_term.as_mut().unwrap();
         let asks = asks && !ft.declined;
-        match next(phase, typed, installed(tool), shell_ready, asks, idle) {
+        let failed = ft.failed;
+        // A stopped install waits for the Try again button.
+        let step = if failed {
+            Next::Wait
+        } else {
+            next(phase, typed, installed(tool), shell_ready, asks, idle)
+        };
+        match step {
             Next::Wait => {}
             Next::TypeInstall => {
                 if let Some(s) = shell.as_deref() {
@@ -435,12 +510,14 @@ impl SeanceApp {
                     super::welcome::mark_seen_in(&d);
                 }
                 mark_done();
-                if tool == Tool::Claude {
+                // Another tool's person has no Claude set up: the Claude card
+                // comes on a later launch (the normal check). The hold ends
+                // either way so the app is not stuck.
+                let (claude, release) = on_done(tool);
+                if claude {
                     crate::claude_check::mark_passed();
                 }
-                // Another tool's person has no Claude yet: new circles stay
-                // plain until the normal Claude check passes.
-                if tool == Tool::Claude {
+                if release {
                     crate::claude_check::hold_new_claude(false);
                 }
                 self.first_term.as_mut().unwrap().phase = Phase::Lift;
@@ -489,7 +566,7 @@ impl SeanceApp {
         let pane = slug
             .and_then(|s| self.panes.iter().find(|p| p.slug == s))
             .map(|p| p.content_element());
-        let (pill, bubble) = hint(ft.tool, ft.phase, &screen);
+        let (pill, bubble) = hint(ft.tool, ft.phase, &screen, ft.failed);
         let title = match ft.phase {
             Phase::Pick => "Terminal".to_string(),
             _ => format!("Terminal · starting {}", ft.tool.name()),
@@ -563,6 +640,30 @@ impl SeanceApp {
                         )),
                 )
         });
+        let retry = ft.failed.then(|| {
+            div()
+                .absolute()
+                .bottom_32()
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .id("first-term-retry")
+                        .px_8()
+                        .py_3()
+                        .text_xl()
+                        .font_bold()
+                        .rounded_full()
+                        .bg(amber)
+                        .text_color(rgb(0x1c1510))
+                        .cursor_pointer()
+                        .shadow(vec![glow(0.35, 30.)])
+                        .child("Try again")
+                        .on_click(cx.listener(|this, _, _, cx| this.first_term_retry(cx))),
+                )
+        });
         let modal = (ft.phase == Phase::Pick).then(|| {
             let card = |tool: Tool| {
                 div()
@@ -634,6 +735,7 @@ impl SeanceApp {
                 .child(header)
                 .child(term)
                 .children(helpers)
+                .children(retry)
                 .children(modal)
                 .into_any_element(),
         )
@@ -753,11 +855,36 @@ mod tests {
             Tool::Claude,
             Phase::Agent,
             "Quick safety check: is this a project you trust?",
+            false,
         );
         assert_eq!(bubble, "Pick Yes so Claude can work here.");
-        let (_, other) = hint(Tool::Claude, Phase::Agent, "Select login method");
+        let (_, other) = hint(Tool::Claude, Phase::Agent, "Select login method", false);
         assert!(!other.contains("Pick Yes"));
-        let (pill, _) = hint(Tool::Codex, Phase::Install, "");
+        let (pill, _) = hint(Tool::Codex, Phase::Install, "", false);
         assert!(pill.starts_with("Seance typed this"));
+        let (pill, bubble) = hint(Tool::Codex, Phase::Install, "", true);
+        assert!(pill.contains("did not finish") && bubble.contains("Try again"));
+    }
+
+    #[test]
+    fn a_stopped_install_or_a_quit_shell_shows_try_again() {
+        // (typed, installed, shell_ready, shell_present, shell_seen)
+        // Typed, back at the prompt, no tool: the install failed.
+        assert!(install_stalled(true, false, true, true, true));
+        // Still installing (no prompt back), or it worked.
+        assert!(!install_stalled(true, false, false, true, true));
+        assert!(!install_stalled(true, true, true, true, true));
+        // The shell quit after it was seen; before it was seen it is only slow.
+        assert!(install_stalled(false, false, false, false, true));
+        assert!(!install_stalled(false, false, false, false, false));
+        // Not typed yet, shell at its prompt: the type step is next, not a failure.
+        assert!(!install_stalled(false, false, true, true, true));
+    }
+
+    #[test]
+    fn only_a_claude_pick_counts_as_claude_but_every_pick_ends_the_hold() {
+        assert_eq!(on_done(Tool::Claude), (true, true));
+        assert_eq!(on_done(Tool::Agy), (false, true));
+        assert_eq!(on_done(Tool::Codex), (false, true));
     }
 }
