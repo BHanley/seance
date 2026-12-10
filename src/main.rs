@@ -22,6 +22,8 @@ mod launch;
 mod lead_sound;
 mod linkguard;
 mod looks;
+#[cfg(target_os = "macos")]
+mod mac_notify;
 mod mark;
 mod mdfold;
 mod mdtask;
@@ -412,6 +414,8 @@ fn install_app_menu(cx: &mut gpui::App) {
         cx.refresh_windows();
     });
     cx.on_action(|_: &app::actions::ActLeadSoundFile, cx| pick_custom_file(cx));
+    #[cfg(target_os = "macos")]
+    mac_notify::init();
     set_app_menu(cx);
 }
 

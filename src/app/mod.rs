@@ -62,6 +62,8 @@ mod torches;
 mod undo_card;
 #[cfg(test)]
 pub(crate) use undo_card::undo_card_el;
+#[cfg(target_os = "macos")]
+mod notifybar;
 mod util;
 mod views;
 mod wall;
@@ -392,6 +394,9 @@ pub struct SeanceApp {
     /// Daemon-side mtime_ms of host.json at last menu load (see quicklaunch).
     host_menus_mtime: Option<u64>,
     host_menus_checked: Option<std::time::Instant>,
+    /// The "notifications are off" bar was dismissed this launch.
+    #[cfg(target_os = "macos")]
+    notify_dismissed: bool,
     /// The one open menu dropdown, if any.
     host_menu: Option<menus::HostMenuOpen>,
     /// Monotonic open counter — stale list results check it and drop out.
@@ -660,11 +665,15 @@ impl SeanceApp {
             rail: cx.new(|c| panels::RailView::new(&app_handle, c)),
             main_col: cx.new(|c| panels::MainView::new(&app_handle, c)),
             nav: workspaces::NavHistory::default(),
+            #[cfg(target_os = "macos")]
+            notify_dismissed: false,
         };
         app.announce_view();
         app.start_stage_ticker(cx);
         if !empty {
             app.start_relogin_watch(cx);
+            #[cfg(target_os = "macos")]
+            app.start_notify_watch(cx);
         }
         // Seed the prompt-library user file on the DAEMON machine (write-if-
         // missing) and pre-warm the cache so the palette has user prompts by
@@ -3677,6 +3686,16 @@ impl Render for SeanceApp {
             .children(self.render_tasks_popover(window, cx))
             .children(self.render_kit(window, cx))
             .children(self.render_signin(cx))
+            .children({
+                #[cfg(target_os = "macos")]
+                {
+                    self.render_notify_off_bar(cx)
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    None::<gpui::AnyElement>
+                }
+            })
             .children(self.render_new_menu(cx))
             .children(self.render_new_circle(cx))
             .children(match &self.drawer {
