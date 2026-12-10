@@ -1266,7 +1266,9 @@ struct TextBatch {
 fn cell_metrics(window: &mut Window) -> (Pixels, Pixels) {
     use std::sync::OnceLock;
     static CACHED: OnceLock<(f32, f32)> = OnceLock::new();
-    if let Some(&(w, h)) = CACHED.get() {
+    // The first-run terminal draws a larger font for a while; never cache or reuse that size.
+    let temporary = crate::term_font::overridden();
+    if let Some(&(w, h)) = CACHED.get().filter(|_| !temporary) {
         return (px(w), px(h));
     }
     let probe = window.text_system().shape_line(
@@ -1284,7 +1286,9 @@ fn cell_metrics(window: &mut Window) -> (Pixels, Pixels) {
     );
     let w = f32::from(probe.width);
     let h = font_size() * LINE_HEIGHT_FACTOR;
-    let _ = CACHED.set((w, h));
+    if !temporary {
+        let _ = CACHED.set((w, h));
+    }
     (px(w), px(h))
 }
 
