@@ -506,29 +506,43 @@ fn glow_layer(now: u64, still: bool, top: bool) -> gpui::Div {
 
 /// The selected circle row's fill: the recolored bubble's fill washed thin
 /// where the scheme has one, so the row stands out on a textured rail; else
-/// the flame washed thin, on light and dark grounds alike.
+/// the flame washed thin, on light and dark grounds alike; on stone, the
+/// rail's `surface`, since the chain frames the row there.
 pub(crate) fn selected_row_bg(custom: Option<schemes::MeBubble>) -> Hsla {
+    row_bg_on(custom, stone(crate::theme::active()))
+}
+
+fn row_bg_on(custom: Option<schemes::MeBubble>, stone: bool) -> Hsla {
     match custom {
         Some(b) => hex(b.bg).opacity(ROW_WASH),
+        None if stone => SeancePalette::surface(),
         None => SeancePalette::flame().opacity(ROW_WASH),
     }
 }
 
 /// The bar on a selected circle row's left edge where the scheme recolors
-/// the bubble, else in the flame. It is absolute, so the row's contents stay
-/// where they were; the row must be `relative`.
-pub(crate) fn selected_row_bar(custom: Option<schemes::MeBubble>) -> gpui::Div {
+/// the bubble, else in the flame; none on stone, which has its chain. It is
+/// absolute, so the row's contents stay where they were; the row must be
+/// `relative`.
+pub(crate) fn selected_row_bar(custom: Option<schemes::MeBubble>) -> Option<gpui::Div> {
+    row_bar_on(custom, stone(crate::theme::active()))
+}
+
+fn row_bar_on(custom: Option<schemes::MeBubble>, stone: bool) -> Option<gpui::Div> {
     let fill = match custom {
         Some(b) => hex(b.bg),
+        None if stone => return None,
         None => SeancePalette::flame(),
     };
-    div()
-        .absolute()
-        .left_0()
-        .top_0()
-        .bottom_0()
-        .w(px(ROW_BAR))
-        .bg(fill)
+    Some(
+        div()
+            .absolute()
+            .left_0()
+            .top_0()
+            .bottom_0()
+            .w(px(ROW_BAR))
+            .bg(fill),
+    )
 }
 
 /// [`me_ink`] for the active scheme: Brian's plate, or the lead's.
@@ -3709,7 +3723,7 @@ impl SeanceApp {
             .relative()
             .when(on, |d| {
                 d.bg(selected_row_bg(me))
-                    .child(selected_row_bar(me))
+                    .children(selected_row_bar(me))
                     .children(crate::chain::frame())
             })
             .hover(|s| s.bg(SeancePalette::surface()))
@@ -6375,10 +6389,22 @@ mod tests {
             selected_row_bg(None),
             SeancePalette::flame().opacity(ROW_WASH)
         );
+        // Stone: the rail's surface and no bar, the chain frames the row.
+        assert_eq!(row_bg_on(None, true), SeancePalette::surface());
+        assert!(row_bar_on(None, true).is_none());
+        // Any other scheme with no recolored bubble: the wash and the bar.
+        assert_eq!(
+            row_bg_on(None, false),
+            SeancePalette::flame().opacity(ROW_WASH)
+        );
+        assert!(row_bar_on(None, false).is_some());
         // Neon keeps its wash and bar in every look; stone frames with chain.
         let find = |id| seance_core::schemes::find(id).unwrap();
         assert_eq!(row_plate(find("neon-district")), neon);
         assert_eq!(row_plate(find("castle")), None);
+        // The helpers' stone flag is what `stone` says of the real schemes.
+        assert!(stone(find("castle")));
+        assert!(!stone(find("candlelit")));
         assert_eq!(row_plate(find("candlelit")), None);
     }
 
