@@ -910,6 +910,13 @@ mod stills {
 
     struct Shot(Week, bool);
 
+    /// Where the pointer rests for the hover still, as env `WK_HOVER=x,y`.
+    fn hover_at() -> Option<Point<Pixels>> {
+        let v = std::env::var("WK_HOVER").ok()?;
+        let (x, y) = v.split_once(',')?;
+        Some(point(px(x.parse().ok()?), px(y.parse().ok()?)))
+    }
+
     impl Render for Shot {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             crate::theme::set_active_for_test("abyssal");
@@ -994,6 +1001,18 @@ mod stills {
             cx.update_window(win.into(), |_, window, cx| {
                 window.refresh();
                 window.draw(cx).clear();
+                if let Some(position) = hover_at() {
+                    window.dispatch_event(
+                        gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                            position,
+                            pressed_button: None,
+                            modifiers: Default::default(),
+                        }),
+                        cx,
+                    );
+                    window.refresh();
+                    window.draw(cx).clear();
+                }
             })
             .unwrap();
             let img = cx.capture_screenshot(win.into()).unwrap();
