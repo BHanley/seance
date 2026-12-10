@@ -130,10 +130,7 @@ pub fn remove(group: &str) {
     });
 }
 
-/// The Mac's notification settings for Seance, for the "off" line's button.
-/// Unwired until the "notifications are off" placement is picked (sheet
-/// notify-off); the read side is `authorization()`.
-#[allow(dead_code)]
+/// The Mac's notification settings for Seance, for the "off" bar's button.
 pub fn open_settings() {
     crate::sysopen::open_detached(
         "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=xyz.ham.seance",
