@@ -1089,15 +1089,15 @@ impl SeanceApp {
         // request follows the create on the same connection).
         // (Held while Claude is missing or logged out: the first-run card
         // sorts that out, and each of these would only show a login screen.)
-        if crate::claude_check::may_start_claude(
-            crate::claude_check::starts_claude_here(),
-            crate::claude_check::claude_held(),
-        ) {
+        // An agy or Codex first-run pick leads instead, and the Claude hold
+        // does not apply to it.
+        let lead = super::first_term::lead_tool();
+        if crate::claude_check::starts_claude_here()
+            && (lead != super::first_term::Tool::Claude || !crate::claude_check::claude_held())
+        {
             let client = std::sync::Arc::clone(&self.client);
             let ws = name.clone();
-            std::thread::spawn(move || {
-                let _ = client.start_claude(&ws);
-            });
+            std::thread::spawn(move || super::first_term::start_tool(&client, lead, &ws));
         }
         self.selected_workspace = Some(name.clone());
         // Empty circle: don't keep a foreign active_slug — that would route
@@ -1169,7 +1169,10 @@ impl SeanceApp {
             crate::term_config::get()
                 .seance_custom_command
                 .clone()
-                .unwrap_or_else(|| "claude".to_string()),
+                .unwrap_or_else(|| match super::first_term::lead_tool() {
+                    super::first_term::Tool::Claude => "claude".to_string(),
+                    t => t.command(),
+                }),
         );
         self.spawn_internal(
             crate::pane::SpawnRequest {
