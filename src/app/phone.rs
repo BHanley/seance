@@ -456,7 +456,7 @@ impl SeanceApp {
                     .text_color(SeancePalette::text_dim())
                     .child("Checking..."),
             );
-            return Some(self.phone_shell(card, window, cx));
+            return Some(self.phone_shell(card, false, window, cx));
         };
         if !g.bundled {
             card = card.child(
@@ -465,7 +465,7 @@ impl SeanceApp {
                     .text_color(SeancePalette::text_dim())
                     .child("This build of Seance does not include the phone chat."),
             );
-            return Some(self.phone_shell(card, window, cx));
+            return Some(self.phone_shell(card, false, window, cx));
         }
         if show_chooser(g, self.phone.chose_tailscale) {
             card = card
@@ -474,7 +474,10 @@ impl SeanceApp {
                         .w_full()
                         .text_xs()
                         .text_color(SeancePalette::text_faint())
-                        .child("Pick how your phone reaches this Mac."),
+                        .child(
+                            "Pick how your phone reaches this Mac. Either way you need a \
+                             private network only you can join.",
+                        ),
                 )
                 .child(row(
                     false,
@@ -495,22 +498,25 @@ impl SeanceApp {
                 .child(row(
                     false,
                     "Orb (no Tailscale)",
-                    "A separate phone app that runs on its own, so you don't need Tailscale."
+                    "A separate phone app for your terminals. Download it onto this Mac, it keeps \
+                     running when you close Seance, and it reaches your phone over your own ssh \
+                     keys or any tunnel you already use."
                         .into(),
                     None,
                     vec![button("phone-get-orb", "Get Orb".into(), false)
+                        .bg(SeancePalette::surface())
+                        .text_color(SeancePalette::text())
                         .on_click(cx.listener(|_, _, _, _| crate::sysopen::open_detached(ORB_URL)))
                         .into_any_element()],
                 ))
-                .child(div().flex().flex_row().pt_1().child(
-                    button("phone-skip", "Skip".into(), false).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.phone.open = false;
-                            cx.notify();
-                        },
-                    )),
-                ));
-            return Some(self.phone_shell(card, window, cx));
+                .child(
+                    div()
+                        .w_full()
+                        .text_xs()
+                        .text_color(SeancePalette::text_faint())
+                        .child("Not sure? Tailscale is the shorter path."),
+                );
+            return Some(self.phone_shell(card, true, window, cx));
         }
         card = card.child(
             div()
@@ -661,7 +667,7 @@ impl SeanceApp {
                 .text_color(SeancePalette::text_faint())
                 .child("Your phone reaches Seance only while this Mac is awake."),
         );
-        Some(self.phone_shell(card, window, cx))
+        Some(self.phone_shell(card, false, window, cx))
     }
 
     /// The card: sized to the window, the steps scrolling inside it with a
@@ -670,6 +676,7 @@ impl SeanceApp {
     fn phone_shell(
         &self,
         content: gpui::Div,
+        skippable: bool,
         window: &Window,
         cx: &Context<Self>,
     ) -> gpui::AnyElement {
@@ -746,9 +753,29 @@ impl SeanceApp {
                             .flex()
                             .flex_row()
                             .justify_end()
+                            .gap_2()
                             .px_4()
                             .pb_3()
                             .pt_1()
+                            .when(skippable, |d| {
+                                d.child(
+                                    div()
+                                        .id("phone-skip")
+                                        .px_3()
+                                        .py_1()
+                                        .rounded_md()
+                                        .text_sm()
+                                        .cursor_pointer()
+                                        .bg(SeancePalette::surface())
+                                        .text_color(SeancePalette::text())
+                                        .hover(|s| s.bg(SeancePalette::border()))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.phone.open = false;
+                                            cx.notify();
+                                        }))
+                                        .child("Skip"),
+                                )
+                            })
                             .child(
                                 div()
                                     .id("phone-close")
