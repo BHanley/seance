@@ -880,7 +880,7 @@ mod shots {
                 .relative()
                 .when(on, |d| {
                     d.bg(crate::app::chat::selected_row_bg(custom))
-                        .child(crate::app::chat::selected_row_bar(custom))
+                        .children(crate::app::chat::selected_row_bar(custom))
                         .children(crate::chain::frame())
                 })
                 .child(
