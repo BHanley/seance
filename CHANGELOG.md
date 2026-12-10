@@ -17,6 +17,34 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.40] — 2026-12-10
+
+### Changed
+- Phone guide: say it takes about 5 minutes and is optional, add Skip, use the Mac only beside Close
+- Revert "Phone guide: first screen offers Tailscale or Orb"
+- Revert "Phone card: Get Orb and Skip read as buttons, Skip sits beside Close, Orb copy per the mock"
+- Phone card: Get Orb and Skip read as buttons, Skip sits beside Close, Orb copy per the mock
+- Claude's first-run text-style question: a card asks first, Continue presses Enter, Pick a style myself types nothing
+- Picker note points at /theme, as Claude's own screen does
+- Kept dead pane: Claude only, and its queued tasks are cancelled
+- Seance answers Claude's first-run text style question with its default
+- An agent pane that dies at once stays open with its last lines and a fix button
+- Phone guide: first screen offers Tailscale or Orb
+- Chat: mark the selected circle row on light themes
+- Update bar: also treat dropped and empty downloads as network failures
+- First-run kit screen says Click one on the Mac app
+- Update bar: network failures read as a plain sentence, raw text goes to the log
+- Empty circle list says Click + on the Mac app
+- First-run helper circle is called Make it yours, as its menu item is
+- Phone guide: no Done button on step 3 until Tailscale is signed in
+- Chat: an empty circle list says how to start one
+- Phone chat list glow: also along the top edge while a row above the fold needs a look
+- Phone chat list glow: recheck when the scroller resizes
+- Phone chat list: slow theme-colored glow along the bottom while a row below the fold needs a look
+- Invoke: week list checks its PRs on GitHub when opened (merged done, closed dropped, at most every 5 min)
+- Invoke week list: a row's title opens its link
+- Job alerts and health triage go to the Front Desk as fix tasks via Invoke (seance-chat fix)
+
 ## [0.28.39] — 2026-12-09
 
 ### Changed
