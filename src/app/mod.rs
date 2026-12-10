@@ -41,6 +41,7 @@ mod findbar;
 #[cfg(test)]
 pub(crate) use findbar::find_bar_el;
 mod first_run;
+mod first_term;
 mod header;
 pub(crate) mod kit_ui;
 mod layout;
@@ -396,6 +397,7 @@ pub struct SeanceApp {
     phone: phone::Phone,
     afk: afk_ui::AfkUi,
     welcome: welcome::Welcome,
+    first_term: Option<first_term::FirstTerm>,
     /// The "Update ready" bar.
     update: updatebar::UpdateUi,
     /// The "notifications are off" bar was dismissed this launch.
@@ -668,6 +670,7 @@ impl SeanceApp {
             phone: phone::Phone::default(),
             afk: afk_ui::AfkUi::default(),
             welcome: welcome::Welcome::default(),
+            first_term: None,
             update: updatebar::UpdateUi::default(),
             #[cfg(target_os = "macos")]
             notify_dismissed: false,
@@ -694,12 +697,19 @@ impl SeanceApp {
         app.announce_view();
         app.start_stage_ticker(cx);
         if !empty {
-            app.start_first_run_check(cx);
+            // The first-launch terminal stands in for the Claude card and
+            // the welcome cards.
+            let first = app.start_first_term(cx);
+            if !first {
+                app.start_first_run_check(cx);
+            }
             app.start_relogin_watch(cx);
             app.start_update_checks(cx);
             #[cfg(target_os = "macos")]
             app.start_notify_watch(cx);
-            app.start_welcome(cx);
+            if !first {
+                app.start_welcome(cx);
+            }
             app.start_afk(cx);
         }
         // Seed the prompt-library user file on the DAEMON machine (write-if-
@@ -1370,6 +1380,8 @@ impl SeanceApp {
                     cx.notify();
                 }
             }
+            // The first-run shell is closed on purpose; no undo card for it.
+            GuiEvent::PaneClosed { label, .. } if label.contains(first_term::SHELL) => {}
             GuiEvent::PaneClosed { slug, label } => self.undo_closed(slug, label, cx),
             GuiEvent::ClosedGone { slug } => self.undo_gone(&slug, cx),
             GuiEvent::SearchResult {
@@ -3421,7 +3433,11 @@ impl Render for SeanceApp {
         // Stage takes the rail and grid's place; building them anyway would
         // render the staged terminal twice.
         let walled = self.view.mode == views::ViewMode::Wall;
-        let body: Vec<gpui::AnyElement> = if staged {
+        self.first_term_lift(window, cx);
+        let first_term = self.render_first_term(cx);
+        let body: Vec<gpui::AnyElement> = if let Some(t) = first_term {
+            vec![t]
+        } else if staged {
             vec![self.render_stage(window, cx)]
         } else if self.view.mode == views::ViewMode::Chat {
             vec![self.render_chat(window, cx)]
@@ -3726,7 +3742,12 @@ impl Render for SeanceApp {
             .children(self.render_prompt_dialog(cx))
             .children(self.render_palette(cx))
             .children(self.render_quicklaunch_editor(cx))
-            .children(self.render_signin(cx))
+            .children(
+                self.first_term
+                    .is_none()
+                    .then(|| self.render_signin(cx))
+                    .flatten(),
+            )
             .children(self.render_undo(cx))
             .children(self.render_phone(window, cx))
             .children(self.render_welcome(cx))
