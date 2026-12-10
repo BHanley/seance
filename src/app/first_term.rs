@@ -106,6 +106,9 @@ pub(super) struct FirstTerm {
     stalled: u8,
     /// The install stopped or the shell quit: the Try again button shows.
     failed: bool,
+    /// The shell Try again closed: ignored until the daemon drops it, so the
+    /// install line is never typed into a dying pane.
+    old_shell: Option<String>,
 }
 
 /// Only the standalone Mac build, once, and never for someone who already got
@@ -329,6 +332,7 @@ impl SeanceApp {
             shell_seen: false,
             stalled: 0,
             failed: false,
+            old_shell: None,
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx| loop {
             cx.background_executor().timer(TICK).await;
@@ -348,6 +352,14 @@ impl SeanceApp {
             .iter()
             .rev()
             .find(|p| p.workspace == ws && p.name == name)
+            .map(|p| p.slug.clone())
+    }
+
+    fn shell_slug(&self, ws: &str, old: Option<&str>) -> Option<String> {
+        self.panes
+            .iter()
+            .rev()
+            .find(|p| p.workspace == ws && p.name == SHELL && Some(p.slug.as_str()) != old)
             .map(|p| p.slug.clone())
     }
 
@@ -393,9 +405,11 @@ impl SeanceApp {
         ft.shell_seen = false;
         ft.stalled = 0;
         ft.failed = false;
-        if let Some(old) = self.pane_slug(&ws, SHELL) {
-            let _ = self.client.kill(&old);
+        let old = self.shell_slug(&ws, None);
+        if let Some(old) = old.as_deref() {
+            let _ = self.client.kill(old);
         }
+        self.first_term.as_mut().unwrap().old_shell = old;
         let _ = self
             .client
             .spawn_pane(SHELL, Some("~".into()), None, Some(ws), None);
@@ -433,7 +447,8 @@ impl SeanceApp {
         if phase == Phase::Lift {
             return false;
         }
-        let shell = self.pane_slug(&ws, SHELL);
+        let old_shell = ft.old_shell.clone();
+        let shell = self.shell_slug(&ws, old_shell.as_deref());
         let shell_ready = shell
             .as_deref()
             .is_some_and(|s| at_shell_prompt(&self.pane_screen(s, cx)));
@@ -556,7 +571,7 @@ impl SeanceApp {
         let amber = rgb(0xf5a53a);
         let faint = rgb(0x9a8a74);
         let slug = match ft.phase {
-            Phase::Install => self.pane_slug(&ft.ws, SHELL),
+            Phase::Install => self.shell_slug(&ft.ws, ft.old_shell.as_deref()),
             _ => self.pane_slug(&ft.ws, ft.tool.pane_name()),
         };
         let screen = slug

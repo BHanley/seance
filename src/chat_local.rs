@@ -1186,13 +1186,19 @@ mod tests {
         eprintln!("local_lead({ws}) = {lead:?}");
         assert_eq!(lead.as_deref(), Some(env("SEANCE_E2E_EXPECT").as_str()));
         let look = client.local_chat(&lead.unwrap(), 0, "").unwrap();
-        eprintln!("claude={} agent={} activity={}", look["claude"], look["agent"], look["activity"]);
+        eprintln!(
+            "claude={} agent={} activity={}",
+            look["claude"], look["agent"], look["activity"]
+        );
         send(&ws, &env("SEANCE_E2E_NOTE")).unwrap();
         for _ in 0..6 {
             round(ask()).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(700));
         }
-        assert!(has_claude(&ws), "round still says there is no one to chat with");
+        assert!(
+            has_claude(&ws),
+            "round still says there is no one to chat with"
+        );
     }
 
     /// "New circles start with Claude", against a scratch daemon: make the
