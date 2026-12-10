@@ -224,7 +224,7 @@ fn owner_hook_present() -> bool {
 }
 
 /// The command with Seance's agent contract handed to a Claude launch: a
-/// per-launch `--settings` JSON whose SessionStart hook prints `ctl skill`,
+/// per-launch `--settings` JSON whose SessionStart hook prints `ctl skill --short`,
 /// so Claude learns how to finish a task. Nothing is written to any settings
 /// file. Untouched: non-Claude panes, a launch that brings its own
 /// `--settings`, and a Claude whose settings already carry the hook.
@@ -237,7 +237,7 @@ pub(crate) fn with_contract(command: &str, exe: &str, owner_hook: bool) -> Strin
         return command.to_string();
     }
     let json = format!(
-        r#"{{"hooks":{{"SessionStart":[{{"hooks":[{{"type":"command","command":"\"{exe}\" ctl skill"}}]}}]}}}}"#
+        r#"{{"hooks":{{"SessionStart":[{{"hooks":[{{"type":"command","command":"\"{exe}\" ctl skill --short"}}]}}]}}}}"#
     );
     match command.trim_start().split_once(char::is_whitespace) {
         Some((first, rest)) => format!("{first} --settings '{json}' {rest}"),
@@ -448,7 +448,7 @@ mod tests {
         let exe = "/Applications/Seance.app/Contents/MacOS/seance";
         let got = with_contract("claude --session-id abc", exe, false);
         assert!(got.starts_with("claude --settings '{\"hooks\""));
-        assert!(got.contains(&format!("\\\"{exe}\\\" ctl skill")));
+        assert!(got.contains(&format!("\\\"{exe}\\\" ctl skill --short")));
         assert!(got.ends_with("' --session-id abc"));
         // The owner's own hook already prints it.
         assert_eq!(with_contract("claude", exe, true), "claude");
