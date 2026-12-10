@@ -472,21 +472,35 @@ pub(crate) fn row_plate(s: &schemes::Scheme) -> Option<schemes::MeBubble> {
     s.me_bubble.filter(|_| !stone(s))
 }
 
-/// The selected circle row's fill: the rail's `surface`, or the recolored
-/// bubble's fill washed thin where the scheme has one, so the row stands out
-/// on a textured rail.
+/// The selected circle row's fill: the recolored bubble's fill washed thin
+/// where the scheme has one, so the row stands out on a textured rail; else
+/// the flame washed thin on a light ground, where `surface` sits almost on
+/// the rail; else the rail's `surface`.
 pub(crate) fn selected_row_bg(custom: Option<schemes::MeBubble>) -> Hsla {
+    row_bg_on(custom, crate::theme::is_light())
+}
+
+fn row_bg_on(custom: Option<schemes::MeBubble>, light: bool) -> Hsla {
     match custom {
         Some(b) => hex(b.bg).opacity(ROW_WASH),
+        None if light => SeancePalette::flame().opacity(ROW_WASH),
         None => SeancePalette::surface(),
     }
 }
 
 /// The bar on a selected circle row's left edge where the scheme recolors
-/// the bubble. It is absolute, so the row's contents stay where they were;
-/// the row must be `relative`.
+/// the bubble, or in the flame on a light ground. It is absolute, so the
+/// row's contents stay where they were; the row must be `relative`.
 pub(crate) fn selected_row_bar(custom: Option<schemes::MeBubble>) -> Option<gpui::Div> {
-    let b = custom?;
+    row_bar_on(custom, crate::theme::is_light())
+}
+
+fn row_bar_on(custom: Option<schemes::MeBubble>, light: bool) -> Option<gpui::Div> {
+    let fill = match custom {
+        Some(b) => hex(b.bg),
+        None if light => SeancePalette::flame(),
+        None => return None,
+    };
     Some(
         div()
             .absolute()
@@ -494,7 +508,7 @@ pub(crate) fn selected_row_bar(custom: Option<schemes::MeBubble>) -> Option<gpui
             .top_0()
             .bottom_0()
             .w(px(ROW_BAR))
-            .bg(hex(b.bg)),
+            .bg(fill),
     )
 }
 
@@ -7365,8 +7379,11 @@ mod tests {
             .me_bubble;
         assert_eq!(selected_row_bg(neon), hex(0xD6168F).opacity(ROW_WASH));
         assert!(selected_row_bar(neon).is_some());
-        assert!(selected_row_bar(None).is_none());
-        assert_eq!(selected_row_bg(None), SeancePalette::surface());
+        assert!(row_bar_on(None, false).is_none());
+        assert_eq!(row_bg_on(None, false), SeancePalette::surface());
+        // A light ground with no recolored bubble gets a wash and a bar too.
+        assert!(row_bar_on(None, true).is_some());
+        assert_ne!(row_bg_on(None, true), SeancePalette::surface());
         // Neon keeps its wash and bar in every look; stone frames with chain.
         let find = |id| seance_core::schemes::find(id).unwrap();
         assert_eq!(row_plate(find("neon-district")), neon);
