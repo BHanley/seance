@@ -23,6 +23,8 @@ use super::SeanceApp;
 const FLAG: &str = "first-run-terminal-done";
 pub(super) const SHELL: &str = "first-run-shell";
 const TICK: Duration = Duration::from_millis(400);
+/// Ticks (10 s) with no tool pane before it is started again.
+const RESTART_AFTER: u8 = 25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tool {
@@ -94,6 +96,8 @@ pub(super) struct FirstTerm {
     typed: bool,
     declined: bool,
     idle: u8,
+    /// Looks in a row that found no tool pane after it was started.
+    gone: u8,
 }
 
 /// Only the standalone Mac build, once, and never for someone who already got
@@ -166,7 +170,7 @@ fn at_shell_prompt(screen: &str) -> bool {
             let mut c = l.trim_end().chars().rev();
             match c.next() {
                 // bash and sh: "bash-3.2$", "~ #".
-                Some('$' | '#') => true,
+                Some('$' | '#' | '>' | '\u{276f}' | '\u{279c}') => true,
                 // zsh "~ %": a progress line's "64%" is not a prompt.
                 Some('%') => c.next().is_some_and(char::is_whitespace),
                 _ => false,
@@ -207,16 +211,20 @@ pub(super) fn hint(tool: Tool, phase: Phase, screen: &str) -> (String, String) {
 /// composer, so the first-run screens are named here and Claude's prompt must
 /// also show its shortcuts line.
 pub(super) fn reached_prompt(tool: Tool, screen: &str, title: Option<&str>) -> bool {
-    const FIRST_RUN: [&str; 6] = [
-        "Choose the text style",
-        "Select login method",
-        "Quick safety check",
-        "Paste code here",
-        "Press Enter to continue",
-        "Let's get started",
+    const FIRST_RUN: [&str; 9] = [
+        "choose the text style",
+        "select login method",
+        "quick safety check",
+        "paste code here",
+        "press enter to continue",
+        "let's get started",
+        "sign in with",
+        "choose how you want to use",
+        "do you trust",
     ];
+    let lower = screen.to_lowercase();
     classify(screen, title).activity == Activity::Idle
-        && !FIRST_RUN.iter().any(|m| screen.contains(m))
+        && !FIRST_RUN.iter().any(|m| lower.contains(m))
         && (tool != Tool::Claude || screen.contains("for shortcuts"))
 }
 
@@ -279,6 +287,7 @@ impl SeanceApp {
             typed: false,
             declined: false,
             idle: 0,
+            gone: 0,
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx| loop {
             cx.background_executor().timer(TICK).await;
@@ -378,6 +387,17 @@ impl SeanceApp {
             reached_prompt(tool, &self.pane_screen(a, cx), title.as_deref())
         });
         let ft = self.first_term.as_mut().unwrap();
+        // The tool was quit (exit, Ctrl+C) or never came up: start it again.
+        ft.gone = if phase == Phase::Agent && agent.is_none() {
+            ft.gone + 1
+        } else {
+            0
+        };
+        if ft.gone >= RESTART_AFTER {
+            ft.gone = 0;
+            self.first_term_spawn_agent(tool, &ws);
+        }
+        let ft = self.first_term.as_mut().unwrap();
         ft.idle = if idle_now { ft.idle + 1 } else { 0 };
         let idle = ft.idle;
         let asks = shell
@@ -414,7 +434,11 @@ impl SeanceApp {
                 if tool == Tool::Claude {
                     crate::claude_check::mark_passed();
                 }
-                crate::claude_check::hold_new_claude(false);
+                // Another tool's person has no Claude yet: new circles stay
+                // plain until the normal Claude check passes.
+                if tool == Tool::Claude {
+                    crate::claude_check::hold_new_claude(false);
+                }
                 self.first_term.as_mut().unwrap().phase = Phase::Lift;
             }
         }
@@ -661,6 +685,7 @@ mod tests {
     fn a_shell_prompt_is_the_last_line_ending_in_a_prompt_mark() {
         assert!(at_shell_prompt("Done\n\nyou@mac ~ %  \n\n"));
         assert!(at_shell_prompt("bash-3.2$ "));
+        assert!(at_shell_prompt("~/code \u{276f} "));
         assert!(!at_shell_prompt("Downloading 64%\n"));
         assert!(!at_shell_prompt(""));
     }
