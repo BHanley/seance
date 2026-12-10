@@ -25,6 +25,31 @@ use phone::*;
 use print::*;
 use wait::*;
 
+/// `ctl skill --short`: the report-back loop first, under 2 KB. Claude Code
+/// keeps a hook's output over about 10 KB as a file and shows only a short
+/// preview, so a pane's start-up hook hands over this and not the full text.
+const SKILL_SHORT: &str = r#"## You are in a seance pane: report back
+
+A task from `seance ctl send` arrives as a plain prompt. It is NOT done until you report it:
+
+1. Unsure of the task? Re-read it: `seance ctl task`
+2. Do the work. Optional progress: `seance ctl status-set working|blocked|needs-human "note"`
+3. Finish with ONE call; the answer is the body and is required:
+     seance ctl finish --stdin --status done --note "one line" <<'EOF'
+     ...your answer...
+     EOF
+   It prints `task=... status=done`. Never answer only on screen.
+4. Need the human to decide: `seance ctl ask "Question?" --choices a,b` (blocks for the answer).
+
+Also handy:
+- `seance ctl whoami` your pane, circle and task id
+- `seance ctl note "text"` append a note to your pad
+- `seance ctl send PANE "task"` give another pane a task; `seance ctl roster` lists panes
+- `seance ctl new --name w --agent claude --task-file F` start a helper pane
+
+Full contract: seance ctl skill
+"#;
+
 const SKILL_TEXT: &str = r#"## Working in seance (human + agent shared space)
 
 You are inside **seance** — multi-pane live terminals on the human's screen.
@@ -319,7 +344,14 @@ fn run_local(args: Vec<String>) -> i32 {
             return 0;
         }
         "skill" => {
-            print!("{SKILL_TEXT}");
+            print!(
+                "{}",
+                if sub_args.iter().any(|a| a == "--short") {
+                    SKILL_SHORT
+                } else {
+                    SKILL_TEXT
+                }
+            );
             return 0;
         }
         "list" | "ls" => Ok(ControlRequest::List {
@@ -788,6 +820,19 @@ pub(crate) fn send_request(request: &ControlRequest) -> Result<ControlResponse, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_skill_is_small_and_leads_with_the_finish_steps() {
+        assert!(SKILL_SHORT.len() < 2000, "{} bytes", SKILL_SHORT.len());
+        let finish = SKILL_SHORT.find("ctl finish").unwrap();
+        // Nothing before the finish steps but the heading and the task note.
+        assert!(finish < 500);
+        assert!(!SKILL_SHORT.contains("Hot path"));
+        assert!(SKILL_SHORT
+            .trim_end()
+            .ends_with("Full contract: seance ctl skill"));
+        assert!(SKILL_TEXT.len() > 8000);
+    }
 
     #[test]
     fn base64_matches_known_vectors() {
