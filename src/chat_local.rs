@@ -402,7 +402,9 @@ pub fn round(ask: LocalAsk) -> Result<LocalRound> {
     let v = ask
         .client
         .local_chat(&lead, st.thread.offset, &st.thread.session)?;
-    if v["claude"] != true {
+    // An agy or Codex lead has no transcript: its notes are typed in and the
+    // screen says busy or idle, so the thread stays empty.
+    if v["claude"] != true && v["agent"] != true {
         return Ok(empty_round(circles, ws, st, circles_moved, "no-claude"));
     }
     if v["reset"] == true {
@@ -1164,6 +1166,33 @@ mod tests {
             "second send: {:?}",
             send_code(&client, &ws, &pane, &code).map_err(|e| e.to_string())
         );
+    }
+
+    /// An agy or Codex lead with no Claude in the circle, against a scratch
+    /// daemon: Chat finds the pane (`SEANCE_E2E_EXPECT`) in the circle
+    /// `SEANCE_E2E_WS` and types a note into it.
+    #[test]
+    #[ignore]
+    fn e2e_an_agy_or_codex_lead_gets_the_note() {
+        let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k}"));
+        let (client, _events) = GuiClient::connect_empty().expect("connect");
+        let ws = env("SEANCE_E2E_WS");
+        let ask = || LocalAsk {
+            client: Arc::clone(&client),
+            circles: vec![(ws.clone(), ws.clone(), None, false)],
+            ws: Some(ws.clone()),
+        };
+        let lead = client.local_lead(&ws).unwrap();
+        eprintln!("local_lead({ws}) = {lead:?}");
+        assert_eq!(lead.as_deref(), Some(env("SEANCE_E2E_EXPECT").as_str()));
+        let look = client.local_chat(&lead.unwrap(), 0, "").unwrap();
+        eprintln!("claude={} agent={} activity={}", look["claude"], look["agent"], look["activity"]);
+        send(&ws, &env("SEANCE_E2E_NOTE")).unwrap();
+        for _ in 0..6 {
+            round(ask()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
+        assert!(has_claude(&ws), "round still says there is no one to chat with");
     }
 
     /// "New circles start with Claude", against a scratch daemon: make the
