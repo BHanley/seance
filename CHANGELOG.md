@@ -17,6 +17,29 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.41] — 2026-12-11
+
+### Changed
+- First run: new circles and the helper start the tool you picked (agy or Codex) until Claude is added
+- First run: Try again ignores the shell it just closed
+- First run: Try again after a failed install, release the Claude hold for any pick, agy and Codex can lead Chat
+- First-run terminal: do not cache the larger first-run cell size
+- First-run terminal: candlelit look to match the mock (2x type, glow, rounded window, clear terminal ground)
+- First-run terminal: restart a quit tool, wider prompt and first-screen checks, keep the Claude hold for other tools
+- First launch: a full-window terminal that installs and starts Claude, agy or Codex
+- Chat: castle keeps its chain only on the selected circle row
+- Chat: mark the selected circle row on dark themes too
+- Notifications off: a bar like Update ready with Open Notification Settings and Dismiss
+- Claude panes: the start-up hook hands the short contract (ctl skill --short), the full text stays one command away
+- Claude panes: Seance hands the agent contract through a per-launch SessionStart hook, unless one is already set
+- Chat list: the same glow along the top edge while a row above the fold needs a look
+- Chat list: a slow theme-colored glow along the bottom edge while a row below the fold needs a look
+- Week view: only http, https and mailto links make a row title clickable
+- Week stills: WK_HOVER puts the pointer on a row for the hover still
+- Week view: clicking a row's title opens its first link
+- Post Mac notifications as Seance itself (UNUserNotificationCenter)
+- Release notices go to Brian as news, not as Front Desk fix tasks (seance-chat alert --info)
+
 ## [0.28.40] — 2026-12-10
 
 ### Changed
