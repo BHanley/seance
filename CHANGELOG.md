@@ -17,6 +17,14 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.42] — 2026-12-12
+
+### Changed
+- Invoke: retry an unconfirmed hand-off for about 3.5 minutes before reporting it failed
+- Sheet big view: arrow keys, side buttons, swipe, N of M counter
+- Invoke: backlog 128 so a sheet's thumbnails stop getting 502s
+- Invoke: /api/harness takes the bike.rodeo harness page's one send for the L6 lead
+
 ## [0.28.41] — 2026-12-11
 
 ### Changed
