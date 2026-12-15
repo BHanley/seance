@@ -47,7 +47,7 @@ pub fn is_local() -> bool {
         pick_local(
             crate::term_config::personal(),
             &crate::chat_api::configured_url(),
-            crate::invoke::bundled_url().is_some(),
+            crate::invoke::bundled_url_at_start().is_some(),
         )
     })
 }
