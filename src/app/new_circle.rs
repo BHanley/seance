@@ -1,5 +1,5 @@
 //! The New circle dialog: Personal or Work, an issue for Work, a name, then
-//! Create. Esc anywhere makes the plain circle "+" always made.
+//! Create. Esc anywhere cancels; a circle always gets a name.
 //!
 //! What decides something is a pure function (link parsing, the name, the
 //! space, the first message, reading gh's JSON); the dialog only draws and
@@ -84,6 +84,11 @@ pub(super) fn parse_issue_ref(text: &str) -> Option<(String, String, u64)> {
 }
 
 /// The circle's name from an issue title: the text before the first colon.
+/// A circle is made only with a name typed.
+pub(super) fn name_ready(name: &str) -> bool {
+    !name.trim().is_empty()
+}
+
 pub(super) fn name_from_title(title: &str) -> String {
     let t = title.trim();
     match t.split_once(':') {
@@ -426,9 +431,9 @@ impl SeanceApp {
         }
         match key {
             "escape" => {
-                // The plain circle, as "+" made it before the dialog.
+                // Cancel: no circle without a name.
                 self.new_circle.dlg = None;
-                self.make_new_circle(None, window, cx);
+                self.restore_keyboard_focus(window, cx);
             }
             "p" if first && !mods.modified() => self.nc_kind(Kind::Personal, window, cx),
             "w" if first && !mods.modified() => self.nc_kind(Kind::Work, window, cx),
@@ -591,6 +596,10 @@ impl SeanceApp {
             self.new_circle.dlg = Some(d);
             return;
         };
+        if !name_ready(d.name.read(cx).value().as_ref()) {
+            self.new_circle.dlg = Some(d);
+            return;
+        }
         let spaces = &self.subs_pref.spaces;
         let list: Vec<(String, String)> = spaces
             .list
@@ -760,7 +769,7 @@ impl SeanceApp {
             .gap_3();
         let mut footer: Option<AnyElement> = None;
         match (d.kind, d.named) {
-            (None, _) => footer = Some(faint("Skip with Esc".into()).into_any_element()),
+            (None, _) => footer = Some(faint("Cancel with Esc".into()).into_any_element()),
             (Some(_), false) => {
                 let list: Option<&[Issue]> = match (&d.hits, &d.mine) {
                     (Some(h), _) => Some(h),
@@ -1027,12 +1036,19 @@ mod tests {
             ui.first_pane_command(Some("claude".into())).as_deref(),
             Some("env SEANCE_CIRCLE_KIND=personal claude")
         );
-        // Taken once; an Esc circle runs the command as configured.
+        // Taken once; a circle with no kind runs the command as configured.
         assert_eq!(
             ui.first_pane_command(Some("claude".into())).as_deref(),
             Some("claude")
         );
         assert_eq!(ui.first_pane_command(None), None);
+    }
+
+    #[test]
+    fn a_circle_needs_a_name_to_be_made() {
+        assert!(!name_ready(""));
+        assert!(!name_ready("  \t"));
+        assert!(name_ready("Growth"));
     }
 
     #[test]
