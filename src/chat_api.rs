@@ -529,13 +529,20 @@ pub fn configured_url() -> String {
     resolve_base(env.as_deref(), file.as_deref())
 }
 
-/// The header that lets the app into its own bundled Invoke on loopback, where
-/// Tailscale adds no login header: the token the standalone Invoke wrote at
-/// start. Only for that Invoke (non-personal, no URL set by hand); the
-/// owner's tailnet URL is untouched.
-fn local_header_for(personal: bool, configured: &str, token: Option<&str>) -> Option<String> {
-    let token = token.map(str::trim).filter(|t| !t.is_empty())?;
-    (!personal && configured.trim().is_empty()).then(|| format!("X-Seance-Local: {token}"))
+/// The `-H @file` argument that lets the app into its own bundled Invoke on
+/// loopback, where Tailscale adds no login header: a file the standalone
+/// Invoke wrote at start with the token as a header line (a file, so the token
+/// stays out of `ps`). Only for that Invoke (non-personal, no URL set by hand,
+/// loopback base); the owner's tailnet URL is untouched.
+fn local_header_for(
+    personal: bool,
+    configured: &str,
+    base: &str,
+    file: Option<&std::path::Path>,
+) -> Option<String> {
+    let file = file?;
+    (!personal && configured.trim().is_empty() && base.starts_with("http://127.0.0.1:"))
+        .then(|| format!("@{}", file.display()))
 }
 
 fn local_header() -> Option<String> {
@@ -543,11 +550,12 @@ fn local_header() -> Option<String> {
         .ok()
         .filter(|d| !d.is_empty())
         .unwrap_or_else(|| shellexpand::tilde("~/.local/state/seance-chat").into_owned());
-    let token = std::fs::read_to_string(PathBuf::from(dir).join("local-token")).ok();
+    let file = PathBuf::from(dir).join("local-header");
     local_header_for(
         crate::term_config::personal(),
         &configured_url(),
-        token.as_deref(),
+        &base(),
+        file.is_file().then_some(file.as_path()),
     )
 }
 
@@ -1325,18 +1333,28 @@ mod tests {
 
     #[test]
     fn the_local_token_goes_only_to_the_bundled_invoke() {
-        let tok = Some(" abc\n");
+        let f = std::path::Path::new("/s/local-header");
+        let lo = "http://127.0.0.1:9667";
         assert_eq!(
-            local_header_for(false, "", tok).as_deref(),
-            Some("X-Seance-Local: abc")
+            local_header_for(false, "", lo, Some(f)).as_deref(),
+            Some("@/s/local-header")
         );
         // The owner's setups send nothing extra.
-        assert_eq!(local_header_for(true, "", tok), None);
-        assert_eq!(local_header_for(true, "https://x.ts.net", tok), None);
-        assert_eq!(local_header_for(false, "https://x.ts.net", tok), None);
-        // No token yet: nothing.
-        assert_eq!(local_header_for(false, "", None), None);
-        assert_eq!(local_header_for(false, "", Some("  ")), None);
+        assert_eq!(local_header_for(true, "", lo, Some(f)), None);
+        assert_eq!(
+            local_header_for(true, "https://x.ts.net", "https://x.ts.net", Some(f)),
+            None
+        );
+        assert_eq!(
+            local_header_for(false, "https://x.ts.net", "https://x.ts.net", Some(f)),
+            None
+        );
+        // Never to anything but loopback, and not without the file.
+        assert_eq!(
+            local_header_for(false, "", "https://elsewhere.example", Some(f)),
+            None
+        );
+        assert_eq!(local_header_for(false, "", lo, None), None);
     }
 
     #[test]
