@@ -522,15 +522,21 @@ fn invoke_url_path() -> PathBuf {
     PathBuf::from(shellexpand::tilde("~/.config/seance/invoke-url").as_ref())
 }
 
-/// The configured Invoke URL; empty when there is none.
-pub fn url() -> String {
-    base()
-}
-
-fn base() -> String {
+/// The Invoke URL set by hand (env var or file); empty when there is none.
+pub fn configured_url() -> String {
     let env = std::env::var("SEANCE_INVOKE_URL").ok();
     let file = std::fs::read_to_string(invoke_url_path()).ok();
     resolve_base(env.as_deref(), file.as_deref())
+}
+
+/// The Invoke Chat talks to: the one set by hand, else (not on the owner's
+/// personal setup) the one bundled in this Seance, when it is running.
+fn base() -> String {
+    let set = configured_url();
+    if set.is_empty() && !crate::term_config::personal() {
+        return crate::invoke::bundled_url().unwrap_or_default();
+    }
+    set
 }
 
 /// Percent-encode a query value (circle slugs are plain, but be safe).
