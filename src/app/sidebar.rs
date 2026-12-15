@@ -1524,7 +1524,21 @@ impl SeanceApp {
                     .flex_col()
                     .gap_1()
                     .children(rail_rows)
-                    .child(div().id("sidebar-empty-hit").flex_1().min_h(px(48.)).w_full())
+                    .child(
+                        // Right-click on empty space: the "+" menu, at the click.
+                        div()
+                            .id("sidebar-empty-hit")
+                            .flex_1()
+                            .min_h(px(48.))
+                            .w_full()
+                            .on_mouse_down(
+                                gpui::MouseButton::Right,
+                                cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                                    this.new_menu = Some(ev.position);
+                                    cx.notify();
+                                }),
+                            ),
+                    )
             })
             .child(self.render_quicklaunch(cx))
             .child(self.render_host_sidebar(cx))
