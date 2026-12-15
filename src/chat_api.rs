@@ -529,6 +529,28 @@ pub fn configured_url() -> String {
     resolve_base(env.as_deref(), file.as_deref())
 }
 
+/// The header that lets the app into its own bundled Invoke on loopback, where
+/// Tailscale adds no login header: the token the standalone Invoke wrote at
+/// start. Only for that Invoke (non-personal, no URL set by hand); the
+/// owner's tailnet URL is untouched.
+fn local_header_for(personal: bool, configured: &str, token: Option<&str>) -> Option<String> {
+    let token = token.map(str::trim).filter(|t| !t.is_empty())?;
+    (!personal && configured.trim().is_empty()).then(|| format!("X-Seance-Local: {token}"))
+}
+
+fn local_header() -> Option<String> {
+    let dir = std::env::var("INVOKE_STATE")
+        .ok()
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| shellexpand::tilde("~/.local/state/seance-chat").into_owned());
+    let token = std::fs::read_to_string(PathBuf::from(dir).join("local-token")).ok();
+    local_header_for(
+        crate::term_config::personal(),
+        &configured_url(),
+        token.as_deref(),
+    )
+}
+
 /// The Invoke Chat talks to: the one set by hand, else (not on the owner's
 /// personal setup) the one bundled in this Seance, when it is running.
 fn base() -> String {
@@ -569,6 +591,9 @@ fn curl(path: &str, secs: u64, post: Option<&serde_json::Value>) -> Result<Vec<u
     let mut cmd = Command::new("curl");
     // --fail-with-body: a refusal still hands back Invoke's {"error": ...}.
     cmd.args(["-sS", "--fail-with-body", "-m", &secs.to_string()]);
+    if let Some(h) = local_header() {
+        cmd.args(["-H", &h]);
+    }
     if post.is_some() {
         cmd.args([
             "-X",
@@ -762,6 +787,7 @@ pub fn send_file(ws: &str, text: &str, path: &std::path::Path) -> Result<()> {
     data.push(path);
     let out = Command::new("curl")
         .args(["-sS", "--fail-with-body", "-m", &UPLOAD_SECS.to_string()])
+        .args(local_header().iter().flat_map(|h| ["-H", h.as_str()]))
         .args(["-X", "POST", "-H", "content-type: application/octet-stream"])
         .args(["-H", &format!("Origin: {}", origin(&base()))])
         .arg("--data-binary")
@@ -901,7 +927,9 @@ pub fn file_within(name: &str, secs: u64) -> Result<PathBuf> {
     // Not `with_extension`: a.mp4 and a.png must not share a partial file.
     let tmp = dir.join(format!("{leaf}.part"));
     let out = Command::new("curl")
-        .args(["-sS", "--fail-with-body", "-m", &secs.to_string(), "-o"])
+        .args(["-sS", "--fail-with-body", "-m", &secs.to_string()])
+        .args(local_header().iter().flat_map(|h| ["-H", h.as_str()]))
+        .arg("-o")
         .arg(&tmp)
         .arg(format!("{}/api/file/{}", base(), enc(leaf)))
         .stdin(Stdio::null())
@@ -1293,6 +1321,22 @@ mod tests {
         assert_eq!(resolve_base(None, file), "https://file.example:1");
         assert_eq!(resolve_base(Some("  "), Some("\n\n")), "");
         assert_eq!(resolve_base(None, None), "");
+    }
+
+    #[test]
+    fn the_local_token_goes_only_to_the_bundled_invoke() {
+        let tok = Some(" abc\n");
+        assert_eq!(
+            local_header_for(false, "", tok).as_deref(),
+            Some("X-Seance-Local: abc")
+        );
+        // The owner's setups send nothing extra.
+        assert_eq!(local_header_for(true, "", tok), None);
+        assert_eq!(local_header_for(true, "https://x.ts.net", tok), None);
+        assert_eq!(local_header_for(false, "https://x.ts.net", tok), None);
+        // No token yet: nothing.
+        assert_eq!(local_header_for(false, "", None), None);
+        assert_eq!(local_header_for(false, "", Some("  ")), None);
     }
 
     #[test]
