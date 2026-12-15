@@ -83,12 +83,12 @@ pub(super) fn parse_issue_ref(text: &str) -> Option<(String, String, u64)> {
     (plain(owner) && plain(repo)).then(|| (owner.to_string(), repo.to_string(), n))
 }
 
-/// The circle's name from an issue title: the text before the first colon.
 /// A circle is made only with a name typed.
 pub(super) fn name_ready(name: &str) -> bool {
     !name.trim().is_empty()
 }
 
+/// The circle's name from an issue title: the text before the first colon.
 pub(super) fn name_from_title(title: &str) -> String {
     let t = title.trim();
     match t.split_once(':') {
@@ -362,8 +362,11 @@ impl SeanceApp {
             &name,
             window,
             |this: &mut SeanceApp, _, ev: &InputEvent, window, cx| {
-                if matches!(ev, InputEvent::PressEnter { .. }) {
-                    this.nc_create(window, cx);
+                match ev {
+                    InputEvent::PressEnter { .. } => this.nc_create(window, cx),
+                    // Create greys out while the name is blank.
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
                 }
             },
         )
@@ -931,9 +934,15 @@ impl SeanceApp {
                                 .child(button("nc-back", "Back", false).on_click(
                                     cx.listener(|this, _, window, cx| this.nc_back(window, cx)),
                                 ))
-                                .child(button("nc-create", "Create", true).on_click(
-                                    cx.listener(|this, _, window, cx| this.nc_create(window, cx)),
-                                )),
+                                .child(
+                                    button("nc-create", "Create", true)
+                                        .when(!name_ready(d.name.read(cx).value().as_ref()), |b| {
+                                            b.opacity(0.4).cursor_default()
+                                        })
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.nc_create(window, cx)
+                                        })),
+                                ),
                         )
                         .into_any_element(),
                 );
