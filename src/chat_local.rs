@@ -33,15 +33,23 @@ const IN_FLIGHT_MS: u64 = 20_000;
 const PENDING_BASE: i64 = i64::MAX / 2;
 const PROMPT_BASE: i64 = i64::MAX / 4;
 
-/// Invoke only when this machine is personal and has an Invoke URL.
-pub fn pick_local(personal: bool, invoke_url: &str) -> bool {
-    !(personal && !invoke_url.trim().is_empty())
+/// Invoke when this machine is personal and has an Invoke URL set, or when
+/// nothing is set and this Seance's own bundled Invoke is running. Else local.
+pub fn pick_local(personal: bool, invoke_url: &str, bundled_up: bool) -> bool {
+    let set = !invoke_url.trim().is_empty();
+    !((personal && set) || (!personal && !set && bundled_up))
 }
 
 /// Which source this run uses, decided once like the Invoke URL is read.
 pub fn is_local() -> bool {
     static LOCAL: OnceLock<bool> = OnceLock::new();
-    *LOCAL.get_or_init(|| pick_local(crate::term_config::personal(), &crate::chat_api::url()))
+    *LOCAL.get_or_init(|| {
+        pick_local(
+            crate::term_config::personal(),
+            &crate::chat_api::configured_url(),
+            crate::invoke::bundled_url().is_some(),
+        )
+    })
 }
 
 // ---- transcript lines to bubbles -------------------------------------------
@@ -992,11 +1000,16 @@ mod tests {
 
     #[test]
     fn invoke_is_picked_only_for_a_personal_machine_with_a_url() {
-        assert!(!pick_local(true, "https://invoke.example"));
-        assert!(pick_local(true, ""));
-        assert!(pick_local(true, "  \n"));
-        assert!(pick_local(false, "https://invoke.example"));
-        assert!(pick_local(false, ""));
+        // The owner's Mac: as before, whether or not a bundled Invoke is up.
+        for up in [false, true] {
+            assert!(!pick_local(true, "https://invoke.example", up));
+            assert!(pick_local(true, "", up));
+            assert!(pick_local(true, "  \n", up));
+            assert!(pick_local(false, "https://invoke.example", up));
+        }
+        // A coworker: their own bundled Invoke when it is running, else local.
+        assert!(!pick_local(false, "", true));
+        assert!(pick_local(false, "", false));
     }
 
     #[test]

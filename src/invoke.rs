@@ -67,6 +67,19 @@ pub fn running_port() -> u16 {
     RUNNING_PORT.load(Ordering::SeqCst)
 }
 
+/// `http://127.0.0.1:<port>` of this Seance's Invoke when it answers: the port
+/// the supervisor recorded, tried with a short connect (a stale record or a
+/// stopped Invoke gives none). Read from the record, so the app finds it
+/// whichever process runs the supervisor.
+pub fn bundled_url() -> Option<String> {
+    let port = read_record()["port"]
+        .as_u64()
+        .and_then(|p| u16::try_from(p).ok())?;
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).ok()?;
+    Some(format!("http://127.0.0.1:{port}"))
+}
+
 fn port_is_free(port: u16) -> bool {
     std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
