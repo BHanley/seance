@@ -80,6 +80,22 @@ pub fn bundled_url() -> Option<String> {
     Some(format!("http://127.0.0.1:{port}"))
 }
 
+/// [`bundled_url`] for the one-time pick at startup: the supervisor writes
+/// the record just before Invoke listens, so a refusal is tried again for a
+/// moment before Chat settles on local mode.
+pub fn bundled_url_at_start() -> Option<String> {
+    for _ in 0..4 {
+        if let Some(u) = bundled_url() {
+            return Some(u);
+        }
+        if read_record()["port"].as_u64().is_none() {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    None
+}
+
 fn port_is_free(port: u16) -> bool {
     std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
 }
