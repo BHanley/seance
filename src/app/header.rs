@@ -88,6 +88,23 @@ pub(super) fn new_kind_for_chord(key: &str, mods: &gpui::Modifiers, mac: bool) -
     })
 }
 
+/// The menu hangs left of a click near the right edge (the "+" buttons) and
+/// opens rightward from one near the left edge (the Classic empty-area click).
+fn menu_anchor(at: gpui::Point<gpui::Pixels>) -> Anchor {
+    if at.x < px(MENU_W + 24.) {
+        Anchor::TopLeft
+    } else {
+        Anchor::TopRight
+    }
+}
+
+fn menu_position(at: gpui::Point<gpui::Pixels>) -> gpui::Point<gpui::Pixels> {
+    match menu_anchor(at) {
+        Anchor::TopLeft => point(at.x, at.y),
+        _ => point(at.x + px(12.), at.y + px(14.)),
+    }
+}
+
 /// The chord as the menu shows it.
 fn chord_label(kind: NewKind, mac: bool) -> &'static str {
     match (kind, mac) {
@@ -107,7 +124,7 @@ impl SeanceApp {
         }
         match new_flow(self.view.mode, kind) {
             Some(NewFlow::Space) => self.create_space(window, cx),
-            // A circle asks first; Esc there makes the plain one.
+            // A circle asks first; Esc there cancels.
             Some(_) => self.open_new_circle_dialog(window, cx),
             None => {}
         }
@@ -280,8 +297,8 @@ impl SeanceApp {
                     }))
                     .child(
                         anchored()
-                            .position(point(at.x + px(12.), at.y + px(14.)))
-                            .anchor(Anchor::TopRight)
+                            .position(menu_position(at))
+                            .anchor(menu_anchor(at))
                             .snap_to_window_with_margin(px(8.))
                             .child(card),
                     ),
@@ -383,5 +400,11 @@ mod tests {
             new_kind_for_chord("n", &mods(true, false, false, false), false),
             None
         );
+    }
+
+    #[test]
+    fn the_menu_opens_rightward_from_a_click_near_the_left_edge() {
+        assert_eq!(menu_anchor(point(px(120.), px(700.))), Anchor::TopLeft);
+        assert_eq!(menu_anchor(point(px(1400.), px(150.))), Anchor::TopRight);
     }
 }
