@@ -7,7 +7,7 @@
 //! long-polls Invoke's change counter. Rendering reads the last answers.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -1634,6 +1634,26 @@ fn who_toggle(on: bool, pick: impl Fn(bool) -> OnPick) -> gpui::Div {
     )
 }
 
+/// Where agy's own installer puts it, plus the usual package-manager spots.
+fn agy_installed() -> bool {
+    [
+        "~/.local/bin/agy",
+        "/opt/homebrew/bin/agy",
+        "/usr/local/bin/agy",
+    ]
+    .iter()
+    .any(|p| Path::new(shellexpand::tilde(p).as_ref()).is_file())
+}
+
+/// agy's official install line, run in a shell the person watches. The shell
+/// stays open after it so the result can be read.
+fn agy_install_command() -> String {
+    let line = super::first_term::Tool::Agy.install();
+    format!(
+        "bash -lc 'echo \"Installing agy (Google Antigravity CLI):\"; echo \"  {line}\"; echo; {line}; echo; echo \"When it finishes, pick agy again in Chat.\"; exec bash -l'"
+    )
+}
+
 fn agy_path() -> PathBuf {
     crate::launch::config_path().with_file_name("chat-agy.json")
 }
@@ -3044,6 +3064,21 @@ impl SeanceApp {
     /// Pick who answers the composer in `ws`. agy's usage line needs a read
     /// that asks for it; Claude's numbers are already here.
     fn chat_pick_agy(&mut self, ws: String, on: bool, cx: &mut Context<Self>) {
+        // Without agy, picking it opens a pane that runs the official install
+        // line where the person can watch it. The pick waits for the next click.
+        if on && !agy_installed() {
+            self.spawn_internal(
+                crate::pane::SpawnRequest {
+                    name: "install agy".to_string(),
+                    cwd: Some("~".to_string()),
+                    command: Some(agy_install_command()),
+                    workspace: Some(ws),
+                    file: None,
+                },
+                cx,
+            );
+            return;
+        }
         // Every window keeps its own copy: start from what the others saved.
         self.chat.agy = load_agy();
         let changed = if on {
@@ -6039,6 +6074,13 @@ mod tests {
         assert!(!glow_above(&[false, false, true], Some(2)));
         assert!(!glow_above(&[false; 4], Some(3)));
         assert!(!glow_above(&wants, None));
+    }
+
+    #[test]
+    fn the_agy_install_pane_runs_the_official_line_and_stays_open() {
+        let c = agy_install_command();
+        assert!(c.contains("curl -fsSL https://antigravity.google/cli/install.sh | bash"));
+        assert!(c.ends_with("exec bash -l'"));
     }
 
     #[test]

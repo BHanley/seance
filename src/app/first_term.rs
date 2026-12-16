@@ -66,7 +66,7 @@ impl Tool {
     /// The tool's own install line. Sources: code.claude.com/docs/en/setup,
     /// antigravity.google/docs/getting-started, github.com/openai/codex README.
     /// Each puts its binary in ~/.local/bin.
-    fn install(self) -> &'static str {
+    pub(super) fn install(self) -> &'static str {
         match self {
             Tool::Claude => "curl -fsSL https://claude.ai/install.sh | bash",
             Tool::Agy => "curl -fsSL https://antigravity.google/cli/install.sh | bash",

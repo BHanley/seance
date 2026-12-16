@@ -26,16 +26,20 @@ pub enum Item {
     Rules,
     WeeklyReview,
     ContextWarning,
+    ThisWeek,
+    PlainAnswers,
 }
 
 /// Tile and checklist order.
-pub const ITEMS: [Item; 6] = [
+pub const ITEMS: [Item; 8] = [
     Item::DesignSheets,
     Item::BrainNotes,
     Item::Memory,
     Item::Rules,
     Item::WeeklyReview,
     Item::ContextWarning,
+    Item::ThisWeek,
+    Item::PlainAnswers,
 ];
 
 impl Item {
@@ -47,6 +51,8 @@ impl Item {
             Item::Rules => "rules",
             Item::WeeklyReview => "weekly-review",
             Item::ContextWarning => "context-warning",
+            Item::ThisWeek => "this-week",
+            Item::PlainAnswers => "plain-answers",
         }
     }
     pub fn title(self) -> &'static str {
@@ -57,6 +63,8 @@ impl Item {
             Item::Rules => "Always-on rules",
             Item::WeeklyReview => "Weekly skill review",
             Item::ContextWarning => "Context-full warning",
+            Item::ThisWeek => "This week list",
+            Item::PlainAnswers => "Plain-text answers",
         }
     }
     pub fn why(self) -> &'static str {
@@ -67,6 +75,8 @@ impl Item {
             Item::Rules => "Your standing rules, loaded every session",
             Item::WeeklyReview => "Each week Claude turns your corrections into rules",
             Item::ContextWarning => "A heads-up before a long chat gets too full",
+            Item::ThisWeek => "Your week, as a checklist in Chat",
+            Item::PlainAnswers => "Chat replies come back as plain text, no markdown",
         }
     }
     pub fn glyph(self) -> &'static str {
@@ -77,6 +87,8 @@ impl Item {
             Item::Rules => "☰",
             Item::WeeklyReview => "↺",
             Item::ContextWarning => "◔",
+            Item::ThisWeek => "☷",
+            Item::PlainAnswers => "¶",
         }
     }
 }
@@ -134,6 +146,12 @@ impl Env {
     }
     fn sheets_flag(&self) -> PathBuf {
         self.invoke_conf.join("sheets")
+    }
+    fn week_flag(&self) -> PathBuf {
+        self.invoke_conf.join("week")
+    }
+    fn plain_flag(&self) -> PathBuf {
+        self.invoke_conf.join("plain")
     }
     fn sheets_skill(&self) -> PathBuf {
         self.home.join(".claude/skills/design-sheets/SKILL.md")
@@ -238,6 +256,8 @@ fn already(item: Item, env: &Env) -> bool {
                     .is_some()
         }
         Item::ContextWarning => env.hook_script().exists(),
+        Item::ThisWeek => env.week_flag().exists(),
+        Item::PlainAnswers => env.plain_flag().exists(),
         Item::WeeklyReview => env.plist().exists() || env.review_script().exists(),
     }
 }
@@ -303,6 +323,8 @@ fn write_item(item: Item, env: &Env, wrote: &mut Vec<Wrote>) -> Result<(), Strin
             new_file(&env.sheets_flag(), SHEETS_FLAG.as_bytes(), false, wrote)?;
             new_file(&env.sheets_skill(), SHEETS_SKILL.as_bytes(), false, wrote)
         }
+        Item::ThisWeek => new_file(&env.week_flag(), WEEK_FLAG.as_bytes(), false, wrote),
+        Item::PlainAnswers => new_file(&env.plain_flag(), PLAIN_FLAG.as_bytes(), false, wrote),
         Item::BrainNotes => {
             let index = env.brain().join("INDEX.md");
             new_file(&index, BRAIN_INDEX.as_bytes(), false, wrote)?;
@@ -654,6 +676,14 @@ work, and `rule-proposals/` is where a weekly review leaves suggestions.
 /// Its presence turns Invoke's sheet pages on (read when Invoke starts).
 const SHEETS_FLAG: &str =
     "# Written by Seance (Set up your Claude > Design sheets). Delete to turn sheets off.\n";
+
+/// Its presence turns Invoke's this-week list on (read when Invoke starts).
+const WEEK_FLAG: &str =
+    "# Written by Seance (Set up your Claude > This week list). Delete to turn it off.\n";
+
+/// Its presence makes Invoke ask for plain-text replies (read when Invoke starts).
+const PLAIN_FLAG: &str =
+    "# Written by Seance (Set up your Claude > Plain-text answers). Delete to turn it off.\n";
 
 const SHEETS_SKILL: &str = "---
 name: design-sheets
