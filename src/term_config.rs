@@ -169,8 +169,38 @@ pub fn get() -> &'static TermConfig {
     static CONFIG: OnceLock<TermConfig> = OnceLock::new();
     CONFIG.get_or_init(|| {
         let path = PathBuf::from(shellexpand::tilde("~/.config/seance/terminal.conf").as_ref());
+        if cfg!(target_os = "macos") {
+            seed_starter(&path);
+        }
         load(&path)
     })
+}
+
+/// The look a new install starts with, copied from the project owner's own
+/// terminal.conf: only these keys, nothing with a path, command, URL or hub
+/// setting. Edit the file freely; it is written once.
+const STARTER_CONF: &str = "# Seance starter look. Written once; edit freely.\n\
+theme = Monokai Pro\n\
+font-size = 14\n\
+seance-needs-sound = default\n\
+seance-origin-gutter = false\n";
+
+/// The starter's theme, so it does not need Ghostty installed.
+const STARTER_THEME: &str = include_str!("../assets/themes/Monokai Pro");
+
+/// Write the starter look when there is no terminal.conf yet. A config that
+/// exists (the owner's, or anyone's) is never touched.
+fn seed_starter(conf: &Path) {
+    if conf.exists() {
+        return;
+    }
+    let Some(dir) = conf.parent() else { return };
+    let themes = dir.join("themes");
+    if std::fs::create_dir_all(&themes).is_err() {
+        return;
+    }
+    let _ = std::fs::write(themes.join("Monokai Pro"), STARTER_THEME);
+    let _ = std::fs::write(conf, STARTER_CONF);
 }
 
 fn load(path: &Path) -> TermConfig {
@@ -400,9 +430,10 @@ fn find_theme(theme: &str) -> Option<PathBuf> {
     if direct.is_absolute() {
         return direct.is_file().then_some(direct);
     }
-    let mut dirs = vec![PathBuf::from(
-        shellexpand::tilde("~/.config/ghostty/themes").as_ref(),
-    )];
+    let mut dirs = vec![
+        PathBuf::from(shellexpand::tilde("~/.config/ghostty/themes").as_ref()),
+        PathBuf::from(shellexpand::tilde("~/.config/seance/themes").as_ref()),
+    ];
     let data_dirs = std::env::var("XDG_DATA_DIRS")
         .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_string());
     dirs.extend(
@@ -422,6 +453,32 @@ fn find_theme(theme: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_starter_look_is_written_once_and_holds_no_personal_keys() {
+        let dir = test_dir("starter");
+        let conf = dir.join("terminal.conf");
+        seed_starter(&conf);
+        let text = std::fs::read_to_string(&conf).unwrap();
+        assert!(dir.join("themes/Monokai Pro").is_file());
+        for (k, v) in parse_lines(&text) {
+            assert!(
+                [
+                    "theme",
+                    "font-size",
+                    "seance-needs-sound",
+                    "seance-origin-gutter"
+                ]
+                .contains(&k.as_str()),
+                "{k}"
+            );
+            assert!(!v.contains('/') && !v.contains('~'), "{k} = {v}");
+        }
+        // A config that is there already is left alone.
+        std::fs::write(&conf, "font-size = 18\n").unwrap();
+        seed_starter(&conf);
+        assert_eq!(std::fs::read_to_string(&conf).unwrap(), "font-size = 18\n");
+    }
 
     fn test_dir(name: &str) -> PathBuf {
         let dir =

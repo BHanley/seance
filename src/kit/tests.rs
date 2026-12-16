@@ -167,6 +167,25 @@ fn design_sheets_writes_the_flag_and_skill_and_off_removes_exactly_them() {
 }
 
 #[test]
+fn the_week_and_plain_add_ons_are_off_until_on_and_off_removes_only_their_flag() {
+    let e = env("addons");
+    put(&e.invoke_conf.join("other"), "keep");
+    for (item, flag) in [
+        (Item::ThisWeek, e.week_flag()),
+        (Item::PlainAnswers, e.plain_flag()),
+    ] {
+        assert_eq!(status(item, &e), Status::Off);
+        assert_eq!(on(item, &e), Ok(Status::On));
+        assert!(flag.exists());
+        off(item, &e).unwrap();
+        assert!(!flag.exists());
+        assert_eq!(status(item, &e), Status::Off);
+    }
+    assert_eq!(read(&e.invoke_conf.join("other")), "keep");
+    cleanup(&e);
+}
+
+#[test]
 fn an_existing_design_sheets_skill_is_left_alone() {
     let e = env("sheetsskill");
     put(&e.sheets_skill(), "my own skill");
