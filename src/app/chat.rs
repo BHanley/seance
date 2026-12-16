@@ -1643,6 +1643,10 @@ fn agy_installed() -> bool {
     ]
     .iter()
     .any(|p| Path::new(shellexpand::tilde(p).as_ref()).is_file())
+        || std::process::Command::new("sh")
+            .args(["-lc", "command -v agy"])
+            .output()
+            .is_ok_and(|o| o.status.success())
 }
 
 /// agy's official install line, run in a shell the person watches. The shell
