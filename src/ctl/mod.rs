@@ -47,10 +47,29 @@ Also handy:
 - `seance ctl send PANE "task"` give another pane a task; `seance ctl roster` lists panes
 - `seance ctl new --name w --agent claude --task-file F` start a helper pane
 
-If you lead this circle: keep `~/Seance/$SEANCE_WORKSPACE/LEAD-LOG.md` (newest entry on top: date, Doing / Done / Next / Waiting on). After an entry that finishes something, settles a decision or needs the person, tell your host: `seance ctl host` names it, `seance ctl tell <host> "..."`. When the person talks through Chat, ask with `choice: <answer>` lines and send a `spec: <title>` card before wider work.
+If you lead this circle: keep {LOG_FILE} (newest entry on top: date, Doing / Done / Next / Waiting on). After an entry that finishes something, settles a decision or needs the person, tell your host: `seance ctl host` names it, `seance ctl tell <host> "..."`. When the person talks through Chat, ask with `choice: <answer>` lines and send a `spec: <title>` card before wider work.
 
 Full contract: seance ctl skill
 "#;
+
+/// Where this circle's lead log is named in the contract. With a circle map
+/// set (the owner's setup) it is the circle's own project folder, no path;
+/// without one, the default folder under `~/Seance`.
+fn log_file_phrase(map_set: bool) -> &'static str {
+    if map_set {
+        "`LEAD-LOG.md` in the circle's folder"
+    } else {
+        "`~/Seance/$SEANCE_WORKSPACE/LEAD-LOG.md`"
+    }
+}
+
+fn with_log_file(text: &str, map_set: bool) -> String {
+    text.replace("{LOG_FILE}", log_file_phrase(map_set))
+}
+
+fn circle_map_set() -> bool {
+    crate::term_config::get().seance_circle_map.is_some()
+}
 
 const SKILL_TEXT: &str = r#"## Working in seance (human + agent shared space)
 
@@ -86,7 +105,7 @@ Do not guess or override `SEANCE_SESSION` to bypass the check.
 
 The oldest Claude pane in a circle is its lead. A lead:
 
-- **Keeps a lead log.** `~/Seance/$SEANCE_WORKSPACE/LEAD-LOG.md`, newest entry on
+- **Keeps a lead log.** {LOG_FILE}, newest entry on
   top, each dated, with Doing / Done / Next / Waiting on (2 to 5 bullets). Write
   it after each meaningful step, not at the end. Make the folder if it is
   missing. Stage shows its newest Doing / Next / Waiting on.
@@ -369,14 +388,12 @@ fn run_local(args: Vec<String>) -> i32 {
             return 0;
         }
         "skill" => {
-            print!(
-                "{}",
-                if sub_args.iter().any(|a| a == "--short") {
-                    SKILL_SHORT
-                } else {
-                    SKILL_TEXT
-                }
-            );
+            let text = if sub_args.iter().any(|a| a == "--short") {
+                SKILL_SHORT
+            } else {
+                SKILL_TEXT
+            };
+            print!("{}", with_log_file(text, circle_map_set()));
             return 0;
         }
         "list" | "ls" => Ok(ControlRequest::List {
@@ -850,6 +867,13 @@ mod tests {
     #[test]
     fn short_skill_is_small_and_leads_with_the_finish_steps() {
         assert!(SKILL_SHORT.len() < 2000, "{} bytes", SKILL_SHORT.len());
+        // The owner's circles are sent to their own folder, never ~/Seance.
+        assert!(!with_log_file(SKILL_SHORT, true).contains("~/Seance"));
+        assert!(!with_log_file(SKILL_TEXT, true).contains("~/Seance"));
+        assert!(
+            with_log_file(SKILL_SHORT, false).contains("~/Seance/$SEANCE_WORKSPACE/LEAD-LOG.md")
+        );
+        assert!(!with_log_file(SKILL_SHORT, false).contains("{LOG_FILE}"));
         let finish = SKILL_SHORT.find("ctl finish").unwrap();
         // Nothing before the finish steps but the heading and the task note.
         assert!(finish < 500);

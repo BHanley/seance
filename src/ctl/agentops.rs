@@ -870,11 +870,43 @@ pub(super) fn run_roster(mut filter: RosterFilter, ctx: &Ctx) -> i32 {
     ctx.done("roster", data)
 }
 
-/// Who a circle reports to: the "<Space> Host" circle of the space it sits in;
-/// a host, or a circle in a space with no host, reports to the "Front Desk";
-/// the Front Desk reports to nobody. Read live from `space list`, so moving a
-/// circle moves its reporting. Returns (slug, label).
-pub(super) fn host_of(spaces: &serde_json::Value, circle: &str) -> Option<(String, String)> {
+/// The owner's hosts marks (`hosts.tsv`, `role<TAB>circle slug`, beside the
+/// circle map): the Front Desk circle and the host circles.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Marks {
+    front: String,
+    hosts: Vec<String>,
+}
+
+pub(super) fn parse_marks(text: &str) -> Marks {
+    let mut m = Marks {
+        front: "main".into(),
+        hosts: Vec::new(),
+    };
+    for line in text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+    {
+        let (role, slug) = line.split_once('\t').unwrap_or((line, ""));
+        match role.trim() {
+            "front-desk" => m.front = slug.trim().to_string(),
+            "host" => m.hosts.push(slug.trim().to_string()),
+            _ => {}
+        }
+    }
+    m
+}
+
+/// Who a circle reports to. With marks (the owner's setup) it is what his
+/// `bin/host-of` answers: the marked host in the space the circle sits in,
+/// else the Front Desk; hosts report to the Front Desk, which reports to
+/// nobody. Without marks: the "<Space> Host" circle of its space, else the
+/// circle labelled "Front Desk". Read live from `space list`. (slug, label).
+pub(super) fn host_of(
+    spaces: &serde_json::Value,
+    circle: &str,
+    marks: Option<&Marks>,
+) -> Option<(String, String)> {
     let all: Vec<(&str, &str, &str)> = spaces["spaces"]
         .as_array()?
         .iter()
@@ -889,6 +921,30 @@ pub(super) fn host_of(spaces: &serde_json::Value, circle: &str) -> Option<(Strin
             })
         })
         .collect();
+    let label_of = |slug: &str| {
+        all.iter()
+            .find(|(_, w, _)| *w == slug)
+            .map(|(_, _, l)| l.to_string())
+            .unwrap_or_else(|| slug.to_string())
+    };
+    if let Some(m) = marks {
+        if circle == m.front {
+            return None;
+        }
+        if !m.hosts.iter().any(|h| h == circle) {
+            let space = all.iter().find(|(_, w, _)| *w == circle).map(|(s, ..)| *s);
+            let host = space.and_then(|sp| {
+                all.iter()
+                    .filter(|(s, ..)| *s == sp)
+                    .map(|(_, w, _)| *w)
+                    .find(|w| m.hosts.iter().any(|h| h == w))
+            });
+            if let Some(h) = host {
+                return Some((h.to_string(), label_of(h)));
+            }
+        }
+        return Some((m.front.clone(), label_of(&m.front)));
+    }
     let desk = all
         .iter()
         .find(|(_, _, l)| l.eq_ignore_ascii_case("front desk"))
@@ -909,6 +965,16 @@ pub(super) fn host_of(spaces: &serde_json::Value, circle: &str) -> Option<(Strin
     }
 }
 
+/// The marks file next to the circle map, when a map is set and the file is
+/// there. Paths keep `~` and are expanded here.
+fn read_marks() -> Option<Marks> {
+    let map = crate::term_config::get().seance_circle_map.clone()?;
+    let map = shellexpand::tilde(&map).into_owned();
+    let dir = std::path::Path::new(&map).parent()?;
+    let text = std::fs::read_to_string(dir.join("hosts.tsv")).ok()?;
+    Some(parse_marks(&text))
+}
+
 /// `ctl host [CIRCLE]`: "<slug>\t<label>" of the circle's host (default: this
 /// pane's circle). Prints nothing for the Front Desk or when there is none.
 pub(super) fn run_host(args: Vec<String>, ctx: &Ctx) -> i32 {
@@ -926,7 +992,7 @@ pub(super) fn run_host(args: Vec<String>, ctx: &Ctx) -> i32 {
         Ok(d) => d,
         Err(code) => return code,
     };
-    if let Some((slug, label)) = host_of(&data, &circle) {
+    if let Some((slug, label)) = host_of(&data, &circle, read_marks().as_ref()) {
         println!("{slug}\t{label}");
     }
     0
@@ -1006,7 +1072,7 @@ mod tests {
                 {"workspace": "proj", "label": "Proj"}]},
             {"name": "Side", "circles": [{"workspace": "toy", "label": "Toy"}]},
         ]});
-        let h = |c: &str| host_of(&spaces, c).map(|(s, _)| s);
+        let h = |c: &str| host_of(&spaces, c, None).map(|(s, _)| s);
         assert_eq!(h("proj").as_deref(), Some("w-host"));
         // A host, and a circle in a space with no host, report to the desk.
         assert_eq!(h("w-host").as_deref(), Some("main"));
@@ -1014,5 +1080,32 @@ mod tests {
         // The desk, and an unknown circle, report to nobody.
         assert_eq!(h("main"), None);
         assert_eq!(h("nope"), None);
+    }
+
+    #[test]
+    fn with_marks_it_answers_like_the_owners_host_of() {
+        // His Work host is "Product Management", not "<Space> Host".
+        let spaces = serde_json::json!({"spaces": [
+            {"name": "Inbox", "circles": [{"workspace": "main", "label": "Front Desk"}]},
+            {"name": "Work", "circles": [
+                {"workspace": "product-management", "label": "Product Management"},
+                {"workspace": "proj", "label": "Proj"}]},
+            {"name": "Side", "circles": [{"workspace": "toy", "label": "Toy"}]},
+        ]});
+        let marks = parse_marks(
+            "# c\nfront-desk\tmain\nhost\tproduct-management\nhost\tside-projects-host\n",
+        );
+        let h = |c: &str| host_of(&spaces, c, Some(&marks));
+        let pm = Some((
+            "product-management".to_string(),
+            "Product Management".to_string(),
+        ));
+        let desk = Some(("main".to_string(), "Front Desk".to_string()));
+        assert_eq!(h("proj"), pm);
+        assert_eq!(h("product-management"), desk);
+        assert_eq!(h("toy"), desk);
+        assert_eq!(h("main"), None);
+        // An unknown circle still reports to the desk, as bin/host-of does.
+        assert_eq!(h("nope"), desk);
     }
 }
