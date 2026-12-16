@@ -162,7 +162,7 @@ impl SeanceApp {
                     .items_center()
                     .justify_between()
                     // The mark opens the connected guis and the theme list;
-                    // the AFK chip is absent where the script is not installed.
+                    // the AFK chip is the owner's script chip or the standalone one.
                     .child(self.render_seance_mark(mark_key, cx))
                     .children(self.render_afk_chip(mark_key, cx)),
             )
