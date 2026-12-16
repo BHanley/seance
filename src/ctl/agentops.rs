@@ -900,8 +900,8 @@ pub(super) fn parse_marks(text: &str) -> Marks {
 /// Who a circle reports to. With marks (the owner's setup) it is what his
 /// `bin/host-of` answers: the marked host in the space the circle sits in,
 /// else the Front Desk; hosts report to the Front Desk, which reports to
-/// nobody. Without marks: the "<Space> Host" circle of its space, else the
-/// circle labelled "Front Desk". Read live from `space list`. (slug, label).
+/// nobody. Without marks: the host circle of its space (slug `host-<space>`,
+/// made by Seance), else the circle `front-desk`. Read live from `space list`. (slug, label).
 pub(super) fn host_of(
     spaces: &serde_json::Value,
     circle: &str,
@@ -947,16 +947,15 @@ pub(super) fn host_of(
     }
     let desk = all
         .iter()
-        .find(|(_, _, l)| l.eq_ignore_ascii_case("front desk"))
+        .find(|(_, w, _)| *w == "front-desk")
         .map(|(_, w, l)| (w.to_string(), l.to_string()));
-    let (space, _, label) = all.iter().find(|(_, w, _)| *w == circle)?;
-    if label.eq_ignore_ascii_case("front desk") {
+    let (space, _, _) = all.iter().find(|(_, w, _)| *w == circle)?;
+    if circle == "front-desk" {
         return None;
     }
-    let host_label = format!("{space} Host");
     let host = all
         .iter()
-        .find(|(sp, _, l)| sp == space && l.eq_ignore_ascii_case(&host_label))
+        .find(|(sp, w, _)| sp == space && w.starts_with("host-"))
         .map(|(_, w, l)| (w.to_string(), l.to_string()));
     match host {
         Some((w, _)) if w == circle => desk,
@@ -1066,19 +1065,19 @@ mod tests {
     #[test]
     fn a_circle_reports_to_its_spaces_host_else_the_front_desk() {
         let spaces = serde_json::json!({"spaces": [
-            {"name": "Inbox", "circles": [{"workspace": "main", "label": "Front Desk"}]},
+            {"name": "Inbox", "circles": [{"workspace": "front-desk", "label": "Front Desk"}]},
             {"name": "Work", "circles": [
-                {"workspace": "w-host", "label": "Work Host"},
+                {"workspace": "host-work", "label": "Work Host"},
                 {"workspace": "proj", "label": "Proj"}]},
             {"name": "Side", "circles": [{"workspace": "toy", "label": "Toy"}]},
         ]});
         let h = |c: &str| host_of(&spaces, c, None).map(|(s, _)| s);
-        assert_eq!(h("proj").as_deref(), Some("w-host"));
+        assert_eq!(h("proj").as_deref(), Some("host-work"));
         // A host, and a circle in a space with no host, report to the desk.
-        assert_eq!(h("w-host").as_deref(), Some("main"));
-        assert_eq!(h("toy").as_deref(), Some("main"));
+        assert_eq!(h("host-work").as_deref(), Some("front-desk"));
+        assert_eq!(h("toy").as_deref(), Some("front-desk"));
         // The desk, and an unknown circle, report to nobody.
-        assert_eq!(h("main"), None);
+        assert_eq!(h("front-desk"), None);
         assert_eq!(h("nope"), None);
     }
 
