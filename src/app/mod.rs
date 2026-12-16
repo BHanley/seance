@@ -43,6 +43,7 @@ pub(crate) use findbar::find_bar_el;
 mod first_run;
 mod first_term;
 mod header;
+mod hosts;
 pub(crate) mod kit_ui;
 mod layout;
 mod lead_tasks;
@@ -380,6 +381,10 @@ pub struct SeanceApp {
     kit: kit_ui::KitUi,
     /// The first-run "Seance Custom" check already ran in this process.
     custom_checked: bool,
+    /// "Add a host to each space?" is showing.
+    hosts_offer: bool,
+    /// A space just made and being named: its host follows the name.
+    new_space: Option<String>,
     /// Quicklaunch strip entries (~/.config/seance/quicklaunch.json).
     quicklaunch: Vec<QuickLaunchEntry>,
     /// Daemon-side mtime_ms of the config at last load — reload only on
@@ -661,6 +666,8 @@ impl SeanceApp {
             empty_window: empty,
             kit: Default::default(),
             custom_checked: false,
+            hosts_offer: false,
+            new_space: None,
             quicklaunch: Vec::new(),
             quicklaunch_mtime: None,
             quicklaunch_checked: None,
@@ -1068,6 +1075,7 @@ impl SeanceApp {
                     .collect();
                 self.reconcile_subscriptions(&known);
                 self.ensure_custom_circle(&known, cx);
+                self.check_hosts_offer();
 
                 // Re-seed busy from the daemon's verdict — a full state push is
                 // the resync point for panes whose flips we may have missed
@@ -2682,7 +2690,12 @@ impl SeanceApp {
                     .insert(slug.clone(), new_name.to_string());
                 let _ = self.client.rename_workspace(&slug, new_name);
             }
-            RenameTarget::Space(id) => self.rename_space(&id, new_name),
+            RenameTarget::Space(id) => {
+                self.rename_space(&id, new_name);
+                if self.new_space.take().as_deref() == Some(id.as_str()) {
+                    self.host_for_new_space(&id, cx);
+                }
+            }
         }
         cx.notify();
         true
@@ -3767,6 +3780,7 @@ impl Render for SeanceApp {
             .children(self.render_kit(window, cx))
             .children(self.render_new_menu(cx))
             .children(self.render_new_circle(cx))
+            .children(self.render_hosts_offer(cx))
             .children(match &self.drawer {
                 // The Wall fills the window, as the overview always did.
                 _ if walled => None,
