@@ -1,7 +1,7 @@
 //! AFK chip, top right on Stage and Wall, and beside the mark in Chat's list. Brian's `~/Claude/bin/afk` keeps
 //! the Mac awake with its lid closed and has leads text him on his phone
 //! (Invoke); this chip shows its mark and flips it, the same chip as
-//! Invoke's. Nothing shows where that script isn't installed.
+//! Invoke's. Where that script isn't installed, the standalone chip (afk_ui) takes its slot.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -12,7 +12,7 @@ use gpui_component::StyledExt as _;
 
 use crate::theme::SeancePalette;
 
-use super::util::tip;
+use super::util::tip_s;
 use super::SeanceApp;
 
 /// Width of the chip, so the Stage strip can leave room for it.
@@ -71,29 +71,37 @@ fn state() -> (Option<PathBuf>, bool, bool) {
 }
 
 impl SeanceApp {
-    /// The chip itself, or None where the script isn't installed.
+    /// The chip itself: the owner's script chip, else the standalone one, else None.
     pub(super) fn render_afk_chip(&self, key: &str, cx: &Context<Self>) -> Option<AnyElement> {
-        if !crate::term_config::personal() {
-            return None;
-        }
         let (script, on, busy) = state();
-        if script.is_none() {
-            return None;
-        }
-        let label = match (busy, on) {
-            (true, true) => "Turning off…",
-            (true, false) => "Turning on…",
-            (false, true) => "✓ AFK ON",
-            (false, false) => "AFK",
+        let own = crate::term_config::personal() && script.is_some();
+        // The owner's script chip wins; elsewhere the standalone chip takes its slot.
+        let (label, on, busy, tipt) = if own {
+            let label = match (busy, on) {
+                (true, true) => "Turning off…",
+                (true, false) => "Turning on…",
+                (false, true) => "✓ AFK ON",
+                (false, false) => "AFK",
+            };
+            let t = if on {
+                "AFK: the Mac stays awake with its lid closed and leads text you in Invoke"
+            } else {
+                "go AFK: keep the Mac awake with its lid closed, leads text you in Invoke"
+            };
+            (label.to_string(), on, busy, t.to_string())
+        } else {
+            let label = super::afk_ui::chip_label(&self.afk)?;
+            (label, self.afk.on, self.afk.busy, super::afk_ui::chip_tip(&self.afk))
         };
         Some(
             div()
                 .id(SharedString::from(format!("{key}-afk")))
                 .flex_none()
-                .w(px(AFK_W))
+                .min_w(px(AFK_W))
                 .flex()
                 .justify_center()
                 .py(px(2.))
+                .when(!own, |d| d.px_2())
                 .rounded_full()
                 .border_1()
                 .text_xs()
@@ -110,12 +118,14 @@ impl SeanceApp {
                 .when(!busy, |d| {
                     d.cursor_pointer()
                         .when(!on, |d| d.hover(|s| s.text_color(SeancePalette::text())))
-                        .tooltip(tip(if on {
-                            "AFK: the Mac stays awake with its lid closed and leads text you in Invoke"
-                        } else {
-                            "go AFK: keep the Mac awake with its lid closed, leads text you in Invoke"
+                        .tooltip(tip_s(tipt))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if own {
+                                this.ask_afk(window, cx)
+                            } else {
+                                this.afk_toggle(cx)
+                            }
                         }))
-                        .on_click(cx.listener(|this, _, window, cx| this.ask_afk(window, cx)))
                 })
                 .child(label)
                 .into_any_element(),
