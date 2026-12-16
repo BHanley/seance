@@ -17,6 +17,20 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.43] — 2026-12-16
+
+### Changed
+- cargo fmt: afk.rs chip tuple
+- AFK: the standalone chip sits beside the mark, in the owner's slot, instead of the chat thread header
+- Chat: Show terminal goes through select_workspace so Classic's rail follows the circle into its space
+- Invoke: this-week list and plain-text answers follow kit flag files (off until switched on; owner unchanged)
+- Invoke: host_roles falls back to Seance's own host-<space> and front-desk circles when there is no hosts.tsv
+- Invoke: per-person instruction text (own name, they/them), owner text byte-identical
+- Invoke: local token as a header file, bytes compare; PR row without the circle map
+- Invoke: standalone accepts the app's local token on loopback; PRs row on standalone
+- Invoke: allow underscore in gh login
+- Invoke: PRs row uses the runner's gh login, not BHanley; none without gh
+
 ## [0.28.42] — 2026-12-12
 
 ### Changed
