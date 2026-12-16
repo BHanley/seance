@@ -15,6 +15,14 @@ pub(super) fn circle_folder(map: &str, circle: &str) -> Option<String> {
         .filter(|f| !f.is_empty())
 }
 
+/// The stand-in map when `seance-circle-map` is not set: a circle's folder is
+/// `~/Seance/<circle>`.
+pub(super) const DEFAULT_CIRCLE_MAP: &str = "~/Seance/circles.tsv";
+
+pub(super) fn default_map_text(circle: &str) -> String {
+    format!("{circle}\t{circle}")
+}
+
 /// Where a circle's LEAD-LOG.md lives. A relative folder sits beside the
 /// map file. Paths stay strings with `~` intact: the daemon expands them.
 pub(super) fn lead_log_path(map_path: &str, folder: &str) -> String {
@@ -1077,5 +1085,15 @@ a later note\n";
         assert_eq!(ellipsize("short", 10), "short");
         assert_eq!(ellipsize("ééééééé", 4), "ééé…");
         assert_eq!(ellipsize("ab cd ef", 4), "ab…");
+    }
+
+    #[test]
+    fn without_a_circle_map_the_log_is_under_seance_circle() {
+        let text = default_map_text("garden");
+        let folder = circle_folder(&text, "garden").unwrap();
+        assert_eq!(
+            lead_log_path(DEFAULT_CIRCLE_MAP, &folder),
+            "~/Seance/garden/LEAD-LOG.md"
+        );
     }
 }
