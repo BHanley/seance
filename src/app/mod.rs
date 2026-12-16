@@ -1075,7 +1075,7 @@ impl SeanceApp {
                     .collect();
                 self.reconcile_subscriptions(&known);
                 self.ensure_custom_circle(&known, cx);
-                self.check_hosts_offer();
+                self.check_hosts_offer(cx);
 
                 // Re-seed busy from the daemon's verdict — a full state push is
                 // the resync point for panes whose flips we may have missed
@@ -2669,6 +2669,7 @@ impl SeanceApp {
             }
         }
         if new_name.is_empty() {
+            self.new_space = None;
             cx.notify();
             return true;
         }

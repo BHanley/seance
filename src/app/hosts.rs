@@ -69,6 +69,9 @@ struct State {
     /// The Front Desk circle was made.
     #[serde(default)]
     front_desk: bool,
+    /// ... and moved into its Inbox space.
+    #[serde(default)]
+    front_desk_placed: bool,
 }
 
 fn state_path() -> PathBuf {
@@ -171,10 +174,25 @@ impl SeanceApp {
 
     fn make_host(&mut self, id: &str, name: &str, cx: &mut Context<Self>) {
         let label = format!("{name} Host");
-        self.make_hosted_circle(&host_slug(id), &label, id, &host_brief(name), cx);
+        // A deleted space's host can still hold the slug: take the next free one.
+        let known = self.known_workspace_names();
+        let base = host_slug(id);
+        let slug = (1..)
+            .map(|n| {
+                if n == 1 {
+                    base.clone()
+                } else {
+                    format!("{base}-{n}")
+                }
+            })
+            .find(|s| !known.contains(s))
+            .unwrap_or(base);
+        self.make_hosted_circle(&slug, &label, id, &host_brief(name), cx);
     }
 
-    /// The Front Desk, once, in an "Inbox" space placed first.
+    /// The Front Desk circle, made once. It is moved into its Inbox space on
+    /// a later state push, once the daemon lists it: a space made in the same
+    /// breath can be undone by the rail's echo of the host just made.
     fn make_front_desk(&mut self, cx: &mut Context<Self>) {
         let mut st = load();
         if st.front_desk {
@@ -182,29 +200,73 @@ impl SeanceApp {
         }
         st.front_desk = true;
         save(&st);
-        let first = self.subs_pref.spaces.list.first().map(|s| s.id.clone());
-        let id = self.subs_pref.spaces.create("Inbox");
-        self.subs_pref.spaces.reorder(&id, first.as_deref());
-        self.make_hosted_circle(FRONT_DESK, "Front Desk", &id, &front_desk_brief(), cx);
+        let space = self.subs_pref.spaces.default_id().to_string();
+        self.make_hosted_circle(FRONT_DESK, "Front Desk", &space, &front_desk_brief(), cx);
+    }
+
+    /// Put the Front Desk in a first space named "Inbox". Safe to repeat: it
+    /// is retried on each state push until the rail confirms it, since the
+    /// daemon's echo of an older rail can undo it.
+    fn place_front_desk(&mut self) {
+        let spaces = &self.subs_pref.spaces;
+        let in_inbox = spaces
+            .get(spaces.space_of(FRONT_DESK))
+            .is_some_and(|s| s.name == "Inbox");
+        if in_inbox {
+            let mut st = load();
+            st.front_desk_placed = true;
+            save(&st);
+            return;
+        }
+        let existing = spaces.list.iter().find(|s| s.name == "Inbox");
+        let first = spaces.list.first().map(|s| s.id.clone());
+        let id = match existing {
+            Some(s) => s.id.clone(),
+            None => {
+                let id = self.subs_pref.spaces.create("Inbox");
+                self.subs_pref.spaces.reorder(&id, first.as_deref());
+                id
+            }
+        };
+        self.subs_pref.spaces.move_circle(FRONT_DESK, &id);
+        self.save_arrangement();
     }
 
     /// A space was just named: give it a host unless the offer was declined.
     pub(super) fn host_for_new_space(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !enabled() || load().declined {
+        let st = load();
+        if !enabled() || st.declined {
+            return;
+        }
+        // The offer for the spaces already there comes first.
+        if !st.answered && self.hosts_offer {
             return;
         }
         let Some(name) = self.subs_pref.spaces.get(id).map(|s| s.name.clone()) else {
             return;
         };
         self.make_host(id, &name, cx);
-        self.make_front_desk(cx);
         cx.notify();
     }
 
     /// After the first daemon state: ask once whether to add hosts to the
     /// spaces that exist already. Nothing is made until the answer is yes.
-    pub(super) fn check_hosts_offer(&mut self) {
-        if self.empty_window || self.hosts_offer || !enabled() || load().answered {
+    pub(super) fn check_hosts_offer(&mut self, cx: &mut Context<Self>) {
+        if self.empty_window || !enabled() {
+            return;
+        }
+        let st = load();
+        // The Front Desk follows once a host exists and the daemon has listed
+        // it, so the rail's own echo of the host cannot undo the Inbox space.
+        let known = self.known_workspace_names();
+        if !st.declined && known.iter().any(|w| is_host(w)) {
+            if !st.front_desk {
+                self.make_front_desk(cx);
+            } else if !st.front_desk_placed && known.contains(FRONT_DESK) {
+                self.place_front_desk();
+            }
+        }
+        if self.hosts_offer || st.answered {
             return;
         }
         if !spaces_without_host(&self.space_rows()).is_empty() {
@@ -222,7 +284,6 @@ impl SeanceApp {
             for (id, name) in spaces_without_host(&self.space_rows()) {
                 self.make_host(&id, &name, cx);
             }
-            self.make_front_desk(cx);
         }
         cx.notify();
     }
@@ -283,7 +344,7 @@ impl SeanceApp {
                     .justify_end()
                     .gap_3()
                     .child(
-                        button("hosts-no", "Not now", false).on_click(cx.listener(
+                        button("hosts-no", "No thanks", false).on_click(cx.listener(
                             |this, _, _, cx| this.answer_hosts_offer(false, cx),
                         )),
                     )
