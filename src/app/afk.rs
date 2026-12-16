@@ -91,7 +91,12 @@ impl SeanceApp {
             (label.to_string(), on, busy, t.to_string())
         } else {
             let label = super::afk_ui::chip_label(&self.afk)?;
-            (label, self.afk.on, self.afk.busy, super::afk_ui::chip_tip(&self.afk))
+            (
+                label,
+                self.afk.on,
+                self.afk.busy,
+                super::afk_ui::chip_tip(&self.afk),
+            )
         };
         Some(
             div()
