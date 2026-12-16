@@ -527,7 +527,6 @@ impl SeanceApp {
         self.save_arrangement();
         self.rail_space = Some(id.clone());
         self.rail_filter = RailFilter::All;
-        self.new_space = Some(id.clone());
         self.start_rename(super::RenameTarget::Space(id), "new space", window, cx);
     }
 
