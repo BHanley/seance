@@ -3304,7 +3304,8 @@ impl SeanceApp {
     /// Back to Classic, on this circle's lead.
     fn chat_show_terminal(&mut self, ws: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.set_view(ViewMode::Classic, cx);
-        self.selected_workspace = Some(ws.to_string());
+        // The normal select path, so the rail follows the circle into its space.
+        self.select_workspace(ws, window, cx);
         if let Some(lead) = self.stage_lead(ws) {
             self.set_active(&lead, window, cx);
         }
