@@ -401,6 +401,7 @@ COMMANDS:
     rename-circle [WS] NAME       set a circle's label (its slug never moves)
     rename-pane [PANE] NAME       set a pane's display name (quote a multi-word NAME)
     space [list]                  spaces and the circles in each
+    host [CIRCLE]                 who the circle reports to (slug and label)
     space new NAME · rename SPACE NAME · rm SPACE · default SPACE
     space reorder SPACE --before SPACE2|--last   move a space in the rail
     move [CIRCLE] SPACE [--before CIRCLE2|--last]  put a circle in a space
