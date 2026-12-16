@@ -47,6 +47,8 @@ Also handy:
 - `seance ctl send PANE "task"` give another pane a task; `seance ctl roster` lists panes
 - `seance ctl new --name w --agent claude --task-file F` start a helper pane
 
+If you lead this circle: keep `~/Seance/$SEANCE_WORKSPACE/LEAD-LOG.md` (newest entry on top: date, Doing / Done / Next / Waiting on). After an entry that finishes something, settles a decision or needs the person, tell your host: `seance ctl host` names it, `seance ctl tell <host> "..."`. When the person talks through Chat, ask with `choice: <answer>` lines and send a `spec: <title>` card before wider work.
+
 Full contract: seance ctl skill
 "#;
 
@@ -79,6 +81,29 @@ Shared Codex app-servers can inherit a different pane's environment. `ctl`
 rejects that identity; relaunch Codex in the intended pane with `--no-daemon`.
 Seance adds this flag to direct Codex launches when the binary supports it.
 Do not guess or override `SEANCE_SESSION` to bypass the check.
+
+### Leading a circle (defaults)
+
+The oldest Claude pane in a circle is its lead. A lead:
+
+- **Keeps a lead log.** `~/Seance/$SEANCE_WORKSPACE/LEAD-LOG.md`, newest entry on
+  top, each dated, with Doing / Done / Next / Waiting on (2 to 5 bullets). Write
+  it after each meaningful step, not at the end. Make the folder if it is
+  missing. Stage shows its newest Doing / Next / Waiting on.
+- **Reports to its host.** Each space has a "<Space> Host" circle; hosts and
+  circles in a space with no host report to the "Front Desk". `seance ctl host`
+  prints `<slug><TAB><label>` of your host (nothing for the Front Desk).
+  After a log entry that finishes something, settles a decision or needs the
+  person, send one line: `seance ctl tell <host-slug> "<circle>: <line>"`.
+- **Hosts** keep `TRACKER.md` (in flight, waiting on the person) in their circle
+  folder, take reports from the space's leads, route new asks to the right
+  circle (or start one), and never do the work themselves. The Front Desk does
+  the same across spaces.
+- **Asks with buttons.** When the person talks to you through Chat, offer
+  answers as lines `choice: <answer>` (up to 6, your pick first). Before wider
+  work than their literal words, or before handing work to another pane, send a
+  `spec: <title>` line plus 3 to 5 short lines (what changes, where, what stays,
+  how they will see it) and stop; they tap Go or Change.
 
 ### Hot path — worker (you received a task)
 
@@ -358,6 +383,7 @@ fn run_local(args: Vec<String>) -> i32 {
             scope: None,
             from: None,
         }),
+        "host" => return agentops::run_host(sub_args, &ctx),
         "new" => return agentops::run_new(sub_args, wait_ready, &ctx),
         "send" => return agentops::run_send(sub_args, &ctx),
         "note-agent" | "nudge" => return agentops::run_note_agent(sub_args, &ctx),

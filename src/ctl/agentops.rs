@@ -870,6 +870,68 @@ pub(super) fn run_roster(mut filter: RosterFilter, ctx: &Ctx) -> i32 {
     ctx.done("roster", data)
 }
 
+/// Who a circle reports to: the "<Space> Host" circle of the space it sits in;
+/// a host, or a circle in a space with no host, reports to the "Front Desk";
+/// the Front Desk reports to nobody. Read live from `space list`, so moving a
+/// circle moves its reporting. Returns (slug, label).
+pub(super) fn host_of(spaces: &serde_json::Value, circle: &str) -> Option<(String, String)> {
+    let all: Vec<(&str, &str, &str)> = spaces["spaces"]
+        .as_array()?
+        .iter()
+        .flat_map(|s| {
+            let space = s["name"].as_str().unwrap_or("");
+            s["circles"].as_array().into_iter().flatten().map(move |c| {
+                (
+                    space,
+                    c["workspace"].as_str().unwrap_or(""),
+                    c["label"].as_str().unwrap_or(""),
+                )
+            })
+        })
+        .collect();
+    let desk = all
+        .iter()
+        .find(|(_, _, l)| l.eq_ignore_ascii_case("front desk"))
+        .map(|(_, w, l)| (w.to_string(), l.to_string()));
+    let (space, _, label) = all.iter().find(|(_, w, _)| *w == circle)?;
+    if label.eq_ignore_ascii_case("front desk") {
+        return None;
+    }
+    let host_label = format!("{space} Host");
+    let host = all
+        .iter()
+        .find(|(sp, _, l)| sp == space && l.eq_ignore_ascii_case(&host_label))
+        .map(|(_, w, l)| (w.to_string(), l.to_string()));
+    match host {
+        Some((w, _)) if w == circle => desk,
+        Some(h) => Some(h),
+        None => desk,
+    }
+}
+
+/// `ctl host [CIRCLE]`: "<slug>\t<label>" of the circle's host (default: this
+/// pane's circle). Prints nothing for the Front Desk or when there is none.
+pub(super) fn run_host(args: Vec<String>, ctx: &Ctx) -> i32 {
+    let circle = args
+        .first()
+        .cloned()
+        .or_else(|| std::env::var("SEANCE_WORKSPACE").ok())
+        .unwrap_or_default();
+    let data = match ctx.call(ControlRequest::Space {
+        action: "list".into(),
+        args: Vec::new(),
+        scope: None,
+        from: None,
+    }) {
+        Ok(d) => d,
+        Err(code) => return code,
+    };
+    if let Some((slug, label)) = host_of(&data, &circle) {
+        println!("{slug}\t{label}");
+    }
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -933,5 +995,24 @@ mod tests {
             &json!({"parent": "x"})
         ));
         assert!(parse_roster_filter(&["--bogus".into()]).is_err());
+    }
+
+    #[test]
+    fn a_circle_reports_to_its_spaces_host_else_the_front_desk() {
+        let spaces = serde_json::json!({"spaces": [
+            {"name": "Inbox", "circles": [{"workspace": "main", "label": "Front Desk"}]},
+            {"name": "Work", "circles": [
+                {"workspace": "w-host", "label": "Work Host"},
+                {"workspace": "proj", "label": "Proj"}]},
+            {"name": "Side", "circles": [{"workspace": "toy", "label": "Toy"}]},
+        ]});
+        let h = |c: &str| host_of(&spaces, c).map(|(s, _)| s);
+        assert_eq!(h("proj").as_deref(), Some("w-host"));
+        // A host, and a circle in a space with no host, report to the desk.
+        assert_eq!(h("w-host").as_deref(), Some("main"));
+        assert_eq!(h("toy").as_deref(), Some("main"));
+        // The desk, and an unknown circle, report to nobody.
+        assert_eq!(h("main"), None);
+        assert_eq!(h("nope"), None);
     }
 }

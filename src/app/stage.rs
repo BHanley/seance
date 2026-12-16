@@ -27,10 +27,11 @@ use super::actions::{
 };
 use super::header::{NewKind, PlusAction, PLUS_SIZE};
 use super::stage_parse::{
-    circle_folder, compacted_while_idle, crew_order, done_chips, ellipsize, filed_label, fit_pills,
-    is_bare_shell, jump_ring, last_output_lines, latest_finish, latest_finish_at, lead_log_path,
-    next_waiting, pane_host, parse_health, parse_lead_log, parse_usage, pill_width, reply_repeats,
-    reset_in, usage_now, CrewBand, Health, HealthLevel, LeadLine, Usage,
+    circle_folder, compacted_while_idle, crew_order, default_map_text, done_chips, ellipsize,
+    filed_label, fit_pills, is_bare_shell, jump_ring, last_output_lines, latest_finish,
+    latest_finish_at, lead_log_path, next_waiting, pane_host, parse_health, parse_lead_log,
+    parse_usage, pill_width, reply_repeats, reset_in, usage_now, CrewBand, Health, HealthLevel,
+    LeadLine, Usage, DEFAULT_CIRCLE_MAP,
 };
 use super::util::{pane_menu, tip, tip_s, DragPill, DraggedCircle};
 use super::views::ViewMode;
@@ -419,10 +420,12 @@ impl SeanceApp {
     fn stage_feeds(&mut self, cx: &mut Context<Self>) {
         self.health_feed(cx);
         let conf = crate::term_config::get();
-        if let (Some(map), Some(ws)) = (
-            conf.seance_circle_map.as_ref(),
-            self.selected_workspace.as_ref(),
-        ) {
+        // No circle map set: a circle's log is `~/Seance/<circle>/LEAD-LOG.md`.
+        let map = conf
+            .seance_circle_map
+            .clone()
+            .unwrap_or_else(|| DEFAULT_CIRCLE_MAP.to_string());
+        if let (map, Some(ws)) = (&map, self.selected_workspace.as_ref()) {
             let due = !self.stage.lead_log_busy
                 && self
                     .stage
@@ -439,6 +442,10 @@ impl SeanceApp {
                     let line = cx
                         .background_executor()
                         .spawn(async move {
+                            if map == DEFAULT_CIRCLE_MAP {
+                                let text = default_map_text(&circle);
+                                return read_lead_line(&client, &map, &text, &circle);
+                            }
                             match client.fs_read_string(&map) {
                                 Ok((text, _)) => read_lead_line(&client, &map, &text, &circle),
                                 Err(e) if fs_not_found(&e) => Some(None),
