@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, relative, App, FontWeight, Hsla, SharedString, Window,
+    div, prelude::*, px, relative, App, FontWeight, SharedString, Window,
 };
 
 use crate::chat_api::Punch;
