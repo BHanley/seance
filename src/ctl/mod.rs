@@ -233,6 +233,7 @@ viewer vs process. Roster `kind` is `file` vs `terminal`.
 - `whoami` · `caps` · `policy` · `grant`/`revoke`
 - `phone` / `telegram-topic` — open vita telegram topic + seed stage card (no participant claim)
 - `prompts [q]` — precanned prompt library
+- `todo add TEXT` · `todo done N|TEXT` · `todo undo N|TEXT` · `todo list` — the circle's punch list in Chat (Invoke keeps it)
 
 Exit: 0 ok · 1 failed · 2 not reachable · 3 sent but unconfirmed (rolled back) · 4 pane busy, nothing sent. Scope: `$SEANCE_WORKSPACE`; `--all` only if asked.
 Circles are addressable by slug or by label; `ctl whoami` is the authority on
@@ -568,6 +569,9 @@ fn run_local(args: Vec<String>) -> i32 {
         }
         "prompts" => {
             return run_prompts(sub_args, json_out);
+        }
+        "todo" => {
+            return run_todo(sub_args, scope, json_out);
         }
         other => Err(format!(
             "unknown subcommand '{other}' (try `seance ctl help`)"
@@ -1368,4 +1372,54 @@ pub(super) fn pane_row_matches(row: &serde_json::Value, key: &str) -> bool {
         return row["pane_id"].as_str() == Some(id);
     }
     row["slug"].as_str() == Some(key) || row["name"].as_str() == Some(key)
+}
+
+/// `todo add|done|undo|list`: the circle's punch list, which Invoke keeps and
+/// Chat shows. It talks to Invoke, so it needs the Invoke URL Chat uses.
+fn run_todo(args: Vec<String>, scope: Option<String>, json_out: bool) -> i32 {
+    let usage = "usage: seance ctl todo add TEXT | done N|TEXT | undo N|TEXT | list";
+    let Some(ws) = scope else {
+        eprintln!("seance ctl: todo needs a circle: run it in a pane, or pass --scope CIRCLE");
+        return 1;
+    };
+    let mut it = args.into_iter();
+    let (Some(op), rest) = (it.next(), it.collect::<Vec<_>>().join(" ")) else {
+        eprintln!("{usage}");
+        return 1;
+    };
+    let got = match op.as_str() {
+        "list" => crate::chat_api::punch(&ws),
+        "add" | "done" | "undo" if !rest.trim().is_empty() => {
+            crate::chat_api::todo(&ws, &op, None, rest.trim())
+        }
+        _ => {
+            eprintln!("{usage}");
+            return 1;
+        }
+    };
+    match got {
+        Ok(p) if json_out => {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "todos": p.todos.iter().map(|i| serde_json::json!({"n": i.id, "text": i.text, "done": i.done})).collect::<Vec<_>>(),
+                    "open_questions": p.open_questions,
+                })
+            );
+            0
+        }
+        Ok(p) => {
+            for (n, i) in p.todos.iter().enumerate() {
+                println!("{}. [{}] {}", n + 1, if i.done { "x" } else { " " }, i.text);
+            }
+            if p.todos.is_empty() {
+                println!("(no items)");
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("seance ctl: todo {op}: {e}");
+            1
+        }
+    }
 }
