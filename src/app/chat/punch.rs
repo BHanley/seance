@@ -31,54 +31,50 @@ pub(super) fn shows(p: Option<&Punch>) -> bool {
     p.is_some_and(|p| !p.todos.is_empty() || !p.questions.is_empty())
 }
 
-fn badge(n: usize, fill: Hsla) -> gpui::Div {
+/// One count row of the rail button: glyph, then the count (accent when above 0, dim at 0).
+fn count_row(glyph: &'static str, n: usize) -> gpui::Div {
     div()
-        .absolute()
-        .top(px(-4.))
-        .right(px(-4.))
-        .line_height(px(16.))
-        .min_w(px(16.))
-        .h(px(16.))
-        .px_1()
-        .rounded_full()
-        .bg(fill)
-        .text_color(SeancePalette::bg())
-        .text_size(px(10.))
-        .font_weight(FontWeight::BOLD)
         .flex()
         .items_center()
         .justify_center()
-        .child(n.to_string())
+        .gap_1()
+        .text_size(px(11.))
+        .line_height(px(14.))
+        .text_color(if n > 0 {
+            SeancePalette::flame()
+        } else {
+            SeancePalette::text_dim()
+        })
+        .child(glyph)
+        .child(div().font_weight(FontWeight::BOLD).child(n.to_string()))
 }
 
-/// The slim rail: to-dos still open, questions still waiting.
+/// The slim rail: one button holding both counts (to-dos still open, questions still waiting).
 pub(super) fn punch_rail(p: &Punch, open: bool, on: &OnPunch) -> gpui::Div {
     let todos = p.todos.iter().filter(|i| !i.done).count();
-    let btn = |id: &'static str, glyph: &'static str, n: usize| {
-        let on = on.clone();
-        div()
-            .id(id)
-            .relative()
-            .flex_none()
-            .size(px(34.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_lg()
-            .border_1()
-            .border_color(if open {
-                SeancePalette::flame()
-            } else {
-                SeancePalette::border()
-            })
-            .bg(SeancePalette::surface())
-            .text_color(SeancePalette::text())
-            .cursor_pointer()
-            .hover(|s| s.border_color(SeancePalette::flame()))
-            .on_click(move |_, window, cx| on(PunchClick::Toggle, window, cx))
-            .child(glyph)
-            .when(n > 0, |d| d.child(badge(n, SeancePalette::flame())))
-    };
+    let on = on.clone();
+    let btn = div()
+        .id("punch-rail")
+        .flex_none()
+        .w(px(36.))
+        .py_1()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_0p5()
+        .rounded_lg()
+        .border_1()
+        .border_color(if open {
+            SeancePalette::flame()
+        } else {
+            SeancePalette::border()
+        })
+        .bg(SeancePalette::surface())
+        .cursor_pointer()
+        .hover(|s| s.border_color(SeancePalette::flame()))
+        .on_click(move |_, window, cx| on(PunchClick::Toggle, window, cx))
+        .child(count_row("☑", todos))
+        .child(count_row("?", p.open_questions as usize));
     div()
         .flex_none()
         .w(px(44.))
@@ -87,12 +83,10 @@ pub(super) fn punch_rail(p: &Punch, open: bool, on: &OnPunch) -> gpui::Div {
         .flex()
         .flex_col()
         .items_center()
-        .gap_2()
         .bg(SeancePalette::bg())
         .border_l_1()
         .border_color(SeancePalette::border())
-        .child(btn("punch-rail-todos", "☑", todos))
-        .child(btn("punch-rail-questions", "?", p.open_questions as usize))
+        .child(btn)
 }
 
 fn label(text: &'static str) -> gpui::Div {
@@ -425,6 +419,65 @@ mod tests {
             })
             .unwrap();
             cx.capture_screenshot(win.into()).unwrap().save(dir.join(format!("{name}.png"))).unwrap();
+        }
+    }
+
+    /// The rail alone with three count pairs: `PUNCH_DIR=out cargo test punch_badge_stills -- --ignored`
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "headless stills; needs PUNCH_DIR"]
+    fn punch_badge_stills() {
+        use gpui::{AppContext as _, Context, IntoElement, Window};
+        use std::sync::Arc;
+
+        struct Shot(usize, u32);
+        impl gpui::Render for Shot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                crate::theme::set_active_for_test("abyssal");
+                let todos = (0..self.0)
+                    .map(|i| PunchItem {
+                        id: i as i64,
+                        text: "x".into(),
+                        done: false,
+                    })
+                    .collect();
+                let p = Punch {
+                    todos,
+                    open_questions: self.1,
+                    ..Default::default()
+                };
+                let on: OnPunch = Rc::new(|_, _, _| {});
+                div()
+                    .w(px(44.))
+                    .h(px(90.))
+                    .font_family(".SystemUIFont")
+                    .child(punch_rail(&p, false, &on))
+            }
+        }
+        let dir = std::path::PathBuf::from(std::env::var("PUNCH_DIR").unwrap());
+        std::fs::create_dir_all(&dir).unwrap();
+        for (n, q) in [(3, 1), (12, 0), (0, 0)] {
+            let platform = gpui_platform::current_platform(true);
+            let mut cx = gpui::HeadlessAppContext::with_platform(
+                platform.text_system(),
+                Arc::new(()),
+                gpui_platform::current_headless_renderer,
+            );
+            let win = cx
+                .open_window(gpui::size(px(44.), px(90.)), move |_, cx| {
+                    cx.new(|_| Shot(n, q))
+                })
+                .unwrap();
+            cx.run_until_parked();
+            cx.update_window(win.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear();
+            })
+            .unwrap();
+            cx.capture_screenshot(win.into())
+                .unwrap()
+                .save(dir.join(format!("rail-{n}-{q}.png")))
+                .unwrap();
         }
     }
 }
