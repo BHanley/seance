@@ -39,6 +39,7 @@ use super::views::ViewMode;
 use super::workspaces::banish_arm_live;
 use super::SeanceApp;
 
+mod punch;
 mod week;
 
 /// The long-poll waits this long for Invoke to report a change.
@@ -1075,6 +1076,8 @@ pub(super) struct ChatState {
     moves: Vec<(String, String, Instant)>,
     /// The PR list shows where the thread would.
     prs_open: bool,
+    /// The punch list's panel is open over the thread.
+    punch_open: bool,
     /// The week list (`chat_api::week`) and whether it shows in the thread's
     /// place; `week_menu` is the item whose "Hand it to" menu is open, and
     /// where it was clicked.
@@ -2546,6 +2549,7 @@ impl SeanceApp {
             self.tasks_popover = None;
         }
         self.chat.prs_open = false;
+        self.chat.punch_open = false;
         self.chat.week_open = false;
         self.chat.reply = reply_after_select(self.chat.reply.take(), ws);
         // Opening a circle, or clicking the open one, shows its newest message.
@@ -3224,6 +3228,42 @@ impl SeanceApp {
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    /// A press in the punch list: open or close it, answer a question, tick an
+    /// item (shown at once, Invoke has the word), or hand an item to the lead.
+    fn punch_click(&mut self, click: punch::PunchClick, cx: &mut Context<Self>) {
+        let Some(ws) = self.chat.selected.clone() else {
+            return;
+        };
+        match click {
+            punch::PunchClick::Toggle => self.chat.punch_open = !self.chat.punch_open,
+            punch::PunchClick::Pick(id, choice) => self.chat_answer(id, choice, cx),
+            punch::PunchClick::Work(text) => {
+                self.chat.punch_open = false;
+                self.chat_post(ws, format!("Work on: {text}"), None, false, cx);
+            }
+            punch::PunchClick::Tick(id) => {
+                let now = self
+                    .chat
+                    .threads
+                    .get_mut(&ws)
+                    .and_then(|t| t.punch.as_mut())
+                    .and_then(|p| punch::tick(p, id));
+                // Say the new state, not "flip": a stale view must not undo the lead's own tick.
+                if let Some(done) = now {
+                    let op = if done { "done" } else { "undo" };
+                    cx.spawn(async move |_, cx| {
+                        let _ = cx
+                            .background_executor()
+                            .spawn(async move { chat_api::todo(&ws, op, Some(id), "") })
+                            .await;
+                    })
+                    .detach();
+                }
+            }
+        }
         cx.notify();
     }
 
@@ -5229,7 +5269,7 @@ impl SeanceApp {
             .reply
             .as_ref()
             .filter(|r| r.ws == ws && !read_only);
-        col.child(thread)
+        let body = col.child(thread)
             .when_some(reply, |col, r| {
                 col.child(reply_bar(
                     &r.text,
@@ -5249,8 +5289,54 @@ impl SeanceApp {
             })
             .when(!read_only, |col| {
                 col.child(self.render_chat_composer(thread_w, cx))
+            });
+        let punch = self
+            .chat
+            .threads
+            .get(&ws)
+            .and_then(|t| t.punch.as_ref())
+            .filter(|p| punch::shows(Some(p)) && !is_alerts(&ws));
+        let Some(p) = punch else {
+            return body.into_any_element();
+        };
+        let open = self.chat.punch_open;
+        let on = Self::punch_on(cx);
+        // The rail rides the right edge; the panel opens over the thread, which
+        // keeps its full width.
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .relative()
+            .flex()
+            .child(body)
+            .child(punch::punch_rail(p, open, &on))
+            .when(open, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .right(px(44.))
+                        .w(px(320.))
+                        .occlude()
+                        .child(punch::punch_panel(p, &on)),
+                )
             })
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                if this.chat.punch_open && ev.keystroke.key == "escape" {
+                    this.chat.punch_open = false;
+                    cx.notify();
+                }
+            }))
             .into_any_element()
+    }
+
+    fn punch_on(cx: &Context<Self>) -> punch::OnPunch {
+        let weak = cx.weak_entity();
+        std::rc::Rc::new(move |click, _, cx| {
+            let _ = weak.update(cx, |app, cx| app.punch_click(click, cx));
+        })
     }
 
     fn render_chat_composer(&self, composer_w: f32, cx: &Context<Self>) -> AnyElement {

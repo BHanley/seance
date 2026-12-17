@@ -235,6 +235,42 @@ impl Msg {
     }
 }
 
+/// A question waiting on the owner: a lead's unanswered `choice:` set.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct PunchQuestion {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub choices: Vec<String>,
+    #[serde(default)]
+    pub picked: String,
+    #[serde(default)]
+    pub answered: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct PunchItem {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub done: bool,
+}
+
+/// A circle's punch list: the questions waiting, then the to-do items.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Punch {
+    #[serde(default)]
+    pub questions: Vec<PunchQuestion>,
+    #[serde(default)]
+    pub todos: Vec<PunchItem>,
+    #[serde(default)]
+    pub open_questions: u32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Thread {
     #[serde(default)]
@@ -272,6 +308,9 @@ pub struct Thread {
     /// this stands for its context. None before the circle's first agy turn.
     #[serde(default)]
     pub agy_ctx: Option<u64>,
+    /// The circle's punch list; none from an Invoke that has none.
+    #[serde(default)]
+    pub punch: Option<Punch>,
 }
 
 /// One `/api/search` result: a message, and the circle it is in.
@@ -639,6 +678,22 @@ pub fn thread(ws: &str, after: Option<i64>, agy: bool) -> Result<Thread> {
         &format!("/api/thread?ws={}{after}{agy}", enc(ws)),
         REQUEST_SECS,
     )
+}
+
+/// The circle's punch list.
+pub fn punch(ws: &str) -> Result<Punch> {
+    get(&format!("/api/punch?ws={}", enc(ws)), REQUEST_SECS)
+}
+
+/// Add an item (`text`), or tick one (`done`, `undo`, `toggle`: by `id`, or by
+/// `text` as a position or words). Answers with the list as it is now.
+pub fn todo(ws: &str, op: &str, id: Option<i64>, text: &str) -> Result<Punch> {
+    let mut body = serde_json::json!({ "ws": ws, "op": op, "text": text });
+    if let Some(id) = id {
+        body["id"] = id.into();
+    }
+    let bytes = curl("/api/todo", REQUEST_SECS, Some(&body))?;
+    serde_json::from_slice(&bytes).context("read /api/todo")
 }
 
 pub fn progress(ws: &str) -> Result<Progress> {
