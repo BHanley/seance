@@ -17,6 +17,19 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.44] — 2026-12-18
+
+### Changed
+- cargo fmt: punch rail and chat (daily release fmt check)
+- Punch rail: drop unused import, cap the count at 99+
+- Punch rail: one button with both counts, no floating badge
+- Chat: a punch list rail and panel (todo: lines, open choice: questions, ctl todo)
+- Invoke punch list: an answer settles one question (the one it replies to, else the newest open), not every older one; question text skips Checked lines
+- Invoke: the punch list (todo: lines, open choice: questions, /api/todo, phone button and sheet)
+- Invoke: hide the message box when a TIDAL link is shared
+- Invoke: Spotify link button at the bottom of the share sheet, pinned while the list scrolls
+- Invoke: a shared TIDAL link gets a Spotify link (runs tidal2spotify on the XPS)
+
 ## [0.28.43] — 2026-12-16
 
 ### Changed
