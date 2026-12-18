@@ -298,6 +298,7 @@ fn read_whole_lines(
     mid_file_start: bool,
 ) -> Option<Chunk> {
     let want = (size.saturating_sub(from)).min(CHUNK_BYTES);
+    let chunk_end = from + want;
     f.seek(SeekFrom::Start(from)).ok()?;
     let mut buf = vec![0u8; want as usize];
     f.read_exact(&mut buf).ok()?;
@@ -311,7 +312,32 @@ fn read_whole_lines(
     }
     let end = buf.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
     buf.truncate(end);
+    if end == 0 && chunk_end < size {
+        // One line longer than a chunk (a tool result, not a bubble): skip it,
+        // so the lines after it still arrive. Still being written: wait.
+        if let Some(next) = after_newline(f, chunk_end, size) {
+            return Some(Chunk { from: next, bytes: buf });
+        }
+    }
     Some(Chunk { from, bytes: buf })
+}
+
+/// Where the line holding byte `pos` ends (just past its newline), if it has.
+fn after_newline(f: &mut std::fs::File, mut pos: u64, size: u64) -> Option<u64> {
+    f.seek(SeekFrom::Start(pos)).ok()?;
+    let mut block = vec![0u8; 64 * 1024];
+    while pos < size {
+        let take = (size - pos).min(block.len() as u64) as usize;
+        let n = f.read(&mut block[..take]).ok()?;
+        if n == 0 {
+            return None;
+        }
+        if let Some(i) = block[..n].iter().position(|b| *b == b'\n') {
+            return Some(pos + i as u64 + 1);
+        }
+        pos += n as u64;
+    }
+    None
 }
 
 #[cfg(test)]
@@ -425,6 +451,53 @@ mod tests {
         std::fs::write(&path, "{\"z\":0}\n").unwrap();
         let shrunk = local_chat_reply(look(path), next["to"].as_u64().unwrap(), &id);
         assert_eq!(shrunk["reset"], true);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Reads the way the client does: each reply's `to` is the next offset.
+    fn read_all(path: &std::path::Path, start: u64) -> Vec<String> {
+        let id = path.to_string_lossy().to_string();
+        let (mut offset, mut session, mut lines) = (start, id.clone(), vec![]);
+        if start == 0 {
+            session.clear();
+        }
+        for _ in 0..20 {
+            let v = local_chat_reply(look(path.to_path_buf()), offset, &session);
+            session = id.clone();
+            let before = offset;
+            offset = v["to"].as_u64().unwrap();
+            lines.extend(decode(&v).lines().map(str::to_string));
+            if offset == before {
+                break;
+            }
+        }
+        lines
+    }
+
+    #[test]
+    fn a_line_over_the_chunk_cap_is_skipped_and_the_answer_after_it_arrives() {
+        let dir = std::env::temp_dir().join(format!("seance-lc-big-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.jsonl");
+        let big = format!("{{\"tool\":\"{}\"}}\n", "x".repeat(2 * 1024 * 1024));
+        std::fs::write(&path, format!("{{\"a\":1}}\n{big}{{\"answer\":2}}\n")).unwrap();
+        // The client already holds the first line (8 bytes) and reads on.
+        assert_eq!(read_all(&path, 8), ["{\"answer\":2}"]);
+        // A giant line still being written is waited for, not skipped.
+        std::fs::write(&path, format!("{{\"a\":1}}\n{}", &big[..big.len() - 1])).unwrap();
+        assert!(read_all(&path, 8).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_tail_read_inside_a_giant_line_moves_on() {
+        let dir = std::env::temp_dir().join(format!("seance-lc-tail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.jsonl");
+        // The first read of a long file starts 256 KiB from the end: inside this line.
+        let big = format!("{{\"tool\":\"{}\"}}\n", "x".repeat(2 * 1024 * 1024));
+        std::fs::write(&path, format!("{big}{{\"answer\":2}}\n")).unwrap();
+        assert_eq!(read_all(&path, 0), ["{\"answer\":2}"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
