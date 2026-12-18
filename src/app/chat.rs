@@ -1325,7 +1325,10 @@ fn fetch_local(ask: chat_local::LocalAsk) -> Round {
 
 fn url_re() -> &'static Regex {
     static URL: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    URL.get_or_init(|| Regex::new(r"https?://[^\s<>]+").unwrap())
+    // A `[text](https://url)` link first, else a bare URL.
+    URL.get_or_init(|| {
+        Regex::new(r"\[([^\[\]]+)\]\((https?://[^\s<>()]+)\)|https?://[^\s<>]+").unwrap()
+    })
 }
 
 /// A link's end: trailing punctuation is the sentence's, not the URL's.
@@ -1367,11 +1370,17 @@ fn to_markdown(text: &str) -> String {
                 .flat_map(|c| std::iter::repeat_n(NBSP, if c == '\t' { 4 } else { 1 }))
                 .collect();
             let (mut out, mut at) = (indent, 0);
-            for m in url_re().find_iter(body) {
-                let link = trim_link(m.as_str());
+            for c in url_re().captures_iter(body) {
+                let m = c.get(0).unwrap();
                 out.push_str(&escape(&body[at..m.start()]));
-                out.push_str(&format!("[{}](<{link}>)", escape(link)));
-                at = m.start() + link.len();
+                if let (Some(text), Some(url)) = (c.get(1), c.get(2)) {
+                    out.push_str(&format!("[{}](<{}>)", escape(text.as_str()), url.as_str()));
+                    at = m.end();
+                } else {
+                    let link = trim_link(m.as_str());
+                    out.push_str(&format!("[{}](<{link}>)", escape(link)));
+                    at = m.start() + link.len();
+                }
             }
             out.push_str(&escape(&body[at..]));
             out
@@ -6435,6 +6444,20 @@ mod tests {
             "see [https\\:\\/\\/bike\\.rodeo\\/x\\/](<https://bike.rodeo/x/>)\\. ok"
         );
         assert!(to_markdown("(https://a.b/c)").contains("](<https://a.b/c>)"));
+    }
+
+    #[test]
+    fn a_text_link_shows_only_its_text() {
+        assert_eq!(
+            to_markdown("open [the PR](https://a.b/c?d=1). ok"),
+            "open [the PR](<https://a.b/c?d=1>)\\. ok"
+        );
+        // A target that is not http(s) stays plain text.
+        let md = to_markdown("[x](file:///etc/passwd)");
+        assert!(!md.contains("](<"), "{md}");
+        // Brackets with no URL stay text; a bare URL beside a text link still links.
+        assert!(!to_markdown("[a] and (b)").contains("](<"));
+        assert_eq!(to_markdown("[a](https://x.y) https://z.w").matches("](<").count(), 2);
     }
 
     #[test]
