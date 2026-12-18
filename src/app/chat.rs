@@ -5269,7 +5269,8 @@ impl SeanceApp {
             .reply
             .as_ref()
             .filter(|r| r.ws == ws && !read_only);
-        let body = col.child(thread)
+        let body = col
+            .child(thread)
             .when_some(reply, |col, r| {
                 col.child(reply_bar(
                     &r.text,

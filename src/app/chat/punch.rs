@@ -5,9 +5,7 @@
 
 use std::rc::Rc;
 
-use gpui::{
-    div, prelude::*, px, relative, App, FontWeight, SharedString, Window,
-};
+use gpui::{div, prelude::*, px, relative, App, FontWeight, SharedString, Window};
 
 use crate::chat_api::Punch;
 use crate::theme::SeancePalette;
@@ -100,7 +98,13 @@ fn label(text: &'static str) -> gpui::Div {
         .child(text)
 }
 
-fn pill(id: String, text: String, first: bool, on: &OnPunch, click: PunchClick) -> gpui::Stateful<gpui::Div> {
+fn pill(
+    id: String,
+    text: String,
+    first: bool,
+    on: &OnPunch,
+    click: PunchClick,
+) -> gpui::Stateful<gpui::Div> {
     let on = on.clone();
     div()
         .id(SharedString::from(id))
@@ -131,7 +135,11 @@ fn pill(id: String, text: String, first: bool, on: &OnPunch, click: PunchClick) 
 pub(super) fn punch_panel(p: &Punch, on: &OnPunch) -> gpui::Stateful<gpui::Div> {
     let total = p.todos.len();
     let done = p.todos.iter().filter(|i| i.done).count();
-    let frac = if total == 0 { 0. } else { done as f32 / total as f32 };
+    let frac = if total == 0 {
+        0.
+    } else {
+        done as f32 / total as f32
+    };
     let mut body = div()
         .id("punch-panel")
         .size_full()
@@ -205,7 +213,11 @@ pub(super) fn punch_panel(p: &Punch, on: &OnPunch) -> gpui::Stateful<gpui::Div> 
                         SeancePalette::text()
                     })
                     .child(if q.answered {
-                        let pick = if q.picked.is_empty() { "answered" } else { q.picked.as_str() };
+                        let pick = if q.picked.is_empty() {
+                            "answered"
+                        } else {
+                            q.picked.as_str()
+                        };
                         format!("{} ✓ {pick}", q.text)
                     } else {
                         q.text.clone()
@@ -311,15 +323,25 @@ mod tests {
     use crate::chat_api::{PunchItem, PunchQuestion};
 
     fn item(id: i64, done: bool) -> PunchItem {
-        PunchItem { id, text: format!("item {id}"), done }
+        PunchItem {
+            id,
+            text: format!("item {id}"),
+            done,
+        }
     }
 
     #[test]
     fn ticking_flips_one_item_and_an_unknown_id_changes_nothing() {
-        let mut p = Punch { todos: vec![item(1, false), item(2, true)], ..Default::default() };
+        let mut p = Punch {
+            todos: vec![item(1, false), item(2, true)],
+            ..Default::default()
+        };
         assert_eq!(tick(&mut p, 1), Some(true));
         assert_eq!(tick(&mut p, 2), Some(false));
-        assert_eq!(p.todos.iter().map(|i| i.done).collect::<Vec<_>>(), [true, false]);
+        assert_eq!(
+            p.todos.iter().map(|i| i.done).collect::<Vec<_>>(),
+            [true, false]
+        );
         assert_eq!(tick(&mut p, 9), None);
         assert_eq!(p.todos.iter().filter(|i| i.done).count(), 1);
     }
@@ -328,9 +350,20 @@ mod tests {
     fn the_rail_shows_for_items_or_questions_and_not_for_nothing() {
         assert!(!shows(None));
         assert!(!shows(Some(&Punch::default())));
-        assert!(shows(Some(&Punch { todos: vec![item(1, false)], ..Default::default() })));
-        let q = PunchQuestion { id: 3, text: "?".into(), ..Default::default() };
-        assert!(shows(Some(&Punch { questions: vec![q], open_questions: 1, ..Default::default() })));
+        assert!(shows(Some(&Punch {
+            todos: vec![item(1, false)],
+            ..Default::default()
+        })));
+        let q = PunchQuestion {
+            id: 3,
+            text: "?".into(),
+            ..Default::default()
+        };
+        assert!(shows(Some(&Punch {
+            questions: vec![q],
+            open_questions: 1,
+            ..Default::default()
+        })));
     }
 
     #[test]
@@ -342,7 +375,14 @@ mod tests {
         )
         .unwrap();
         let p = t.punch.unwrap();
-        assert_eq!((p.open_questions, p.todos[0].done, p.questions[0].choices.len()), (1, true, 2));
+        assert_eq!(
+            (
+                p.open_questions,
+                p.todos[0].done,
+                p.questions[0].choices.len()
+            ),
+            (1, true, 2)
+        );
     }
 
     /// Stills of the rail closed and the panel open, drawn headless from mock
@@ -358,7 +398,11 @@ mod tests {
         impl gpui::Render for Shot {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
                 crate::theme::set_active_for_test("abyssal");
-                let it = |id, text: &str, done| PunchItem { id, text: text.into(), done };
+                let it = |id, text: &str, done| PunchItem {
+                    id,
+                    text: text.into(),
+                    done,
+                };
                 let p = Punch {
                     questions: vec![
                         PunchQuestion {
@@ -377,9 +421,21 @@ mod tests {
                     ],
                     todos: vec![
                         it(1, "Top nav input shape and focus vs Figma", true),
-                        it(2, "Pick which of the 48 differing Figma frames to fix", true),
-                        it(3, "/users: Follow on org rows, facepile, Suggested For You", false),
-                        it(4, "Explore: Escape clears text, error state keyword row", false),
+                        it(
+                            2,
+                            "Pick which of the 48 differing Figma frames to fix",
+                            true,
+                        ),
+                        it(
+                            3,
+                            "/users: Follow on org rows, facepile, Suggested For You",
+                            false,
+                        ),
+                        it(
+                            4,
+                            "Explore: Escape clears text, error state keyword row",
+                            false,
+                        ),
                         it(5, "Michael's iOS and Android tickets (2119)", false),
                     ],
                     open_questions: 1,
@@ -396,7 +452,15 @@ mod tests {
                     .child(thread)
                     .child(punch_rail(&p, self.0, &on))
                     .when(self.0, |d| {
-                        d.child(div().absolute().top_0().bottom_0().right(px(44.)).w(px(320.)).child(punch_panel(&p, &on)))
+                        d.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .right(px(44.))
+                                .w(px(320.))
+                                .child(punch_panel(&p, &on)),
+                        )
                     })
             }
         }
@@ -410,7 +474,9 @@ mod tests {
                 gpui_platform::current_headless_renderer,
             );
             let win = cx
-                .open_window(gpui::size(px(900.), px(560.)), move |_, cx| cx.new(|_| Shot(open)))
+                .open_window(gpui::size(px(900.), px(560.)), move |_, cx| {
+                    cx.new(|_| Shot(open))
+                })
                 .unwrap();
             cx.run_until_parked();
             cx.update_window(win.into(), |_, window, cx| {
@@ -418,7 +484,10 @@ mod tests {
                 window.draw(cx).clear();
             })
             .unwrap();
-            cx.capture_screenshot(win.into()).unwrap().save(dir.join(format!("{name}.png"))).unwrap();
+            cx.capture_screenshot(win.into())
+                .unwrap()
+                .save(dir.join(format!("{name}.png")))
+                .unwrap();
         }
     }
 
