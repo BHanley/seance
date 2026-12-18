@@ -102,7 +102,7 @@ daemon; the window is disposable.
 
 ![seance](docs/screenshot.png)
 
-**License:** MIT · **Platform:** Linux (Wayland / X11) + macOS thin client · **Status:** 0.28.44
+**License:** MIT · **Platform:** Linux (Wayland / X11) + macOS thin client · **Status:** 0.28.45
 
 Release notes: [`CHANGELOG.md`](CHANGELOG.md).
 

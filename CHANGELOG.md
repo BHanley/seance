@@ -17,6 +17,12 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.45] — 2026-12-18
+
+### Changed
+- Invoke: a chat note never stays on 'Lead is working' when its watcher dies (retry on ctl timeouts, no double send, ends failed when unwatched)
+- Front Desk log: Seance 0.28.44 released
+
 ## [0.28.44] — 2026-12-18
 
 ### Changed
