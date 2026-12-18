@@ -316,7 +316,10 @@ fn read_whole_lines(
         // One line longer than a chunk (a tool result, not a bubble): skip it,
         // so the lines after it still arrive. Still being written: wait.
         if let Some(next) = after_newline(f, chunk_end, size) {
-            return Some(Chunk { from: next, bytes: buf });
+            return Some(Chunk {
+                from: next,
+                bytes: buf,
+            });
         }
     }
     Some(Chunk { from, bytes: buf })

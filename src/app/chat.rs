@@ -6454,7 +6454,12 @@ mod tests {
         assert!(!md.contains("](<"), "{md}");
         // Brackets with no URL stay text; a bare URL beside a text link still links.
         assert!(!to_markdown("[a] and (b)").contains("](<"));
-        assert_eq!(to_markdown("[a](https://x.y) https://z.w").matches("](<").count(), 2);
+        assert_eq!(
+            to_markdown("[a](https://x.y) https://z.w")
+                .matches("](<")
+                .count(),
+            2
+        );
     }
 
     #[test]
