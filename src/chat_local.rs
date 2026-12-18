@@ -420,6 +420,9 @@ pub fn round(ask: LocalAsk) -> Result<LocalRound> {
             v["from"].as_u64().unwrap_or(0),
             &String::from_utf8_lossy(&bytes),
         );
+    } else if let Some(to) = v["to"].as_u64() {
+        // A line too long to show was skipped: read on from past it.
+        st.thread.offset = st.thread.offset.max(to);
     }
     let activity = v["activity"].as_str().unwrap_or("unknown").to_string();
     let busy_now = v["busy"] == true;
