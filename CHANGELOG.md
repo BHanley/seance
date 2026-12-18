@@ -17,6 +17,14 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.46] — 2026-12-18
+
+### Changed
+- rustfmt the text-links and big-line test lines (release fmt check)
+- Chat: skip a transcript line over 1 MiB so later answers still arrive
+- Chat: a [text](https://url) link shows its text as a link
+- Chat: [text](https://url) shows as a text link on the web page; contract and links rule say so
+
 ## [0.28.45] — 2026-12-18
 
 ### Changed
