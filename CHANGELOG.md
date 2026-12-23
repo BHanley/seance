@@ -17,6 +17,12 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.47] — 2026-12-23
+
+### Changed
+- Chat: a hold released on the menu no longer eats the next release
+- Chat: right-click or hold a link to copy just that link
+
 ## [0.28.46] — 2026-12-18
 
 ### Changed
