@@ -1204,8 +1204,9 @@ pub(super) struct ChatState {
     dance_ticking: bool,
     /// A press on a link being timed for the menu; dropping it cancels.
     link_hold: Option<gpui::Task<()>>,
-    /// The hold opened the menu: the release must not open the link.
-    link_held: bool,
+    /// The bubble whose hold opened the menu: its release must not open the
+    /// link.
+    link_held: Option<i64>,
 }
 
 impl ChatState {
@@ -5797,6 +5798,7 @@ impl SeanceApp {
             m.text.as_str()
         };
         let mut links = LinkProbe::default();
+        let id = m.id;
         if !shown.is_empty() && !attachment_only(m) {
             let (text, markdown) = (shown.to_string(), to_markdown(shown));
             let (probe, unpainted) = LinkProbe::new(shown);
@@ -5810,24 +5812,32 @@ impl SeanceApp {
                     .on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(move |a, ev: &gpui::MouseDownEvent, window, cx| {
-                            a.chat.link_held = false;
+                            a.chat.link_held = None;
                             let on_link =
                                 !system && ev.click_count == 1 && probe.at(ev.position).is_some();
                             a.chat.link_hold = on_link.then(|| {
-                                hold_for_menu(ev.position, window, cx, |a: &mut Self| {
-                                    a.chat.link_held = true;
+                                hold_for_menu(ev.position, window, cx, move |a: &mut Self| {
+                                    a.chat.link_held = Some(id);
                                 })
                             });
                         }),
                     )
                     .on_scroll_wheel(cx.listener(|a, _, _, _| a.chat.link_hold = None))
+                    // A release elsewhere, the menu included, ends it too.
+                    .on_mouse_up_out(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |a, _, _, _| {
+                            a.chat.link_hold = None;
+                            a.chat.link_held.take_if(|held| *held == id);
+                        }),
+                    )
                     // Capture phase, so the selection view cannot swallow it;
                     // the selection itself lands after, hence the defer.
                     .capture_any_mouse_up(cx.listener(
                         move |a, ev: &gpui::MouseUpEvent, window, cx| {
                             a.chat.link_hold = None;
                             let held = ev.button == gpui::MouseButton::Left
-                                && std::mem::take(&mut a.chat.link_held);
+                                && a.chat.link_held.take_if(|held| *held == id).is_some();
                             // Neither a right or middle click nor the end of
                             // a hold may open a link.
                             if held || crate::linkguard::blocks_link_click(ev.button) {
