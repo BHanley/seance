@@ -385,8 +385,19 @@ mod tests {
         let v4 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = v4.local_addr().unwrap().port();
         assert!(serving_here(port));
-        drop(v4);
-        assert!(!serving_here(port));
+        // Don't probe a freed port: a child another test is starting can still
+        // hold the listener. A client's own port stays taken with nothing
+        // listening on it, unless another program has that number on ::1.
+        let mut held = Vec::new();
+        let unserved = loop {
+            let client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let own = client.local_addr().unwrap().port();
+            held.push(client);
+            if std::net::TcpStream::connect(("::1", own)).is_err() {
+                break own;
+            }
+        };
+        assert!(!serving_here(unserved));
         if let Ok(v6) = std::net::TcpListener::bind("[::1]:0") {
             assert!(serving_here(v6.local_addr().unwrap().port()));
         }
