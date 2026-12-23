@@ -1202,6 +1202,10 @@ pub(super) struct ChatState {
     frames: Frames,
     /// The dance timer is running.
     dance_ticking: bool,
+    /// A press on a link being timed for the menu; dropping it cancels.
+    link_hold: Option<gpui::Task<()>>,
+    /// The hold opened the menu: the release must not open the link.
+    link_held: bool,
 }
 
 impl ChatState {
@@ -1336,22 +1340,11 @@ fn trim_link(url: &str) -> &str {
     url.trim_end_matches(['.', ',', ')', ']', ';', ':', '!', '?'])
 }
 
-/// A message as markdown that reads back as the same text: every ASCII
-/// punctuation mark escaped, every line its own paragraph (the renderer drops
-/// markdown's hard breaks, and the view draws paragraphs with no gap), leading spaces kept (as
-/// non-breaking ones, so indentation survives and four of them are not a code
-/// block), URLs turned into links. The selectable text view draws it, so the
-/// bubble keeps its look and gains selection, copy and clickable links.
-fn to_markdown(text: &str) -> String {
+/// A message's lines as a bubble draws them, each with where its links sit and
+/// what they open. Leading spaces are non-breaking ones, so indentation
+/// survives (and four of them are not a code block).
+fn shown_lines(text: &str) -> Vec<(String, Vec<(std::ops::Range<usize>, String)>)> {
     const NBSP: char = '\u{a0}';
-    let escape = |s: &str| -> String {
-        s.chars()
-            .flat_map(|c| {
-                let esc = c.is_ascii_punctuation().then_some('\\');
-                esc.into_iter().chain(std::iter::once(c))
-            })
-            .collect()
-    };
     let mut lines: Vec<&str> = text.lines().collect();
     // A message does not end in blank space.
     while lines.last().is_some_and(|l| l.trim().is_empty()) {
@@ -1362,31 +1355,144 @@ fn to_markdown(text: &str) -> String {
         .map(|line| {
             if line.trim().is_empty() {
                 // A blank line still takes its height.
-                return NBSP.to_string();
+                return (NBSP.to_string(), Vec::new());
             }
             let body = line.trim_start_matches([' ', '\t']);
-            let indent: String = line[..line.len() - body.len()]
+            let mut out: String = line[..line.len() - body.len()]
                 .chars()
                 .flat_map(|c| std::iter::repeat_n(NBSP, if c == '\t' { 4 } else { 1 }))
                 .collect();
-            let (mut out, mut at) = (indent, 0);
+            let body = body.trim_end_matches([' ', '\t']);
+            let (mut links, mut at) = (Vec::new(), 0);
             for c in url_re().captures_iter(body) {
                 let m = c.get(0).unwrap();
-                out.push_str(&escape(&body[at..m.start()]));
-                if let (Some(text), Some(url)) = (c.get(1), c.get(2)) {
-                    out.push_str(&format!("[{}](<{}>)", escape(text.as_str()), url.as_str()));
-                    at = m.end();
-                } else {
-                    let link = trim_link(m.as_str());
-                    out.push_str(&format!("[{}](<{link}>)", escape(link)));
-                    at = m.start() + link.len();
-                }
+                out.push_str(&body[at..m.start()]);
+                let (label, url) = match (c.get(1), c.get(2)) {
+                    (Some(label), Some(url)) => {
+                        at = m.end();
+                        (label.as_str(), url.as_str())
+                    }
+                    _ => {
+                        let link = trim_link(m.as_str());
+                        at = m.start() + link.len();
+                        (link, link)
+                    }
+                };
+                links.push((out.len()..out.len() + label.len(), url.to_string()));
+                out.push_str(label);
             }
-            out.push_str(&escape(&body[at..]));
+            out.push_str(&body[at..]);
+            (out, links)
+        })
+        .collect()
+}
+
+/// A message as markdown that reads back as the same text: every ASCII
+/// punctuation mark escaped, every line its own paragraph (the renderer drops
+/// markdown's hard breaks, and the view draws paragraphs with no gap), URLs
+/// turned into links. The selectable text view draws it, so the bubble keeps
+/// its look and gains selection, copy and clickable links.
+fn to_markdown(text: &str) -> String {
+    let escape = |s: &str| -> String {
+        s.chars()
+            .flat_map(|c| {
+                let esc = c.is_ascii_punctuation().then_some('\\');
+                esc.into_iter().chain(std::iter::once(c))
+            })
+            .collect()
+    };
+    shown_lines(text)
+        .into_iter()
+        .map(|(line, links)| {
+            let (mut out, mut at) = (String::new(), 0);
+            for (range, url) in links {
+                out.push_str(&escape(&line[at..range.start]));
+                out.push_str(&format!("[{}](<{url}>)", escape(&line[range.clone()])));
+                at = range.end;
+            }
+            out.push_str(&escape(&line[at..]));
             out
         })
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// Which link of a bubble is under a point. The text view cannot be asked, so
+/// an unpainted copy of its lines is laid over it and asked instead.
+#[derive(Clone, Default)]
+struct LinkProbe(std::rc::Rc<Vec<(gpui::TextLayout, Vec<(std::ops::Range<usize>, String)>)>>);
+
+impl LinkProbe {
+    /// The probe for `text`, and the copy to put in the text's own box (which
+    /// must be `relative`); neither for a text with no link.
+    fn new(text: &str) -> (Self, Option<gpui::Div>) {
+        let lines = shown_lines(text);
+        if lines.iter().all(|(_, links)| links.is_empty()) {
+            return (Self::default(), None);
+        }
+        let mut copy = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            .invisible();
+        let mut probe = Vec::new();
+        for (line, links) in lines {
+            let styled = gpui::StyledText::new(line);
+            probe.push((styled.layout().clone(), links));
+            copy = copy.child(styled);
+        }
+        (Self(probe.into()), Some(copy))
+    }
+
+    /// The URL under `point`. Only once the copy has been laid out.
+    fn at(&self, point: gpui::Point<gpui::Pixels>) -> Option<String> {
+        self.0.iter().find_map(|(layout, links)| {
+            let ix = layout.index_for_position(point).ok()?;
+            let (_, url) = links.iter().find(|(range, _)| range.contains(&ix))?;
+            Some(url.clone())
+        })
+    }
+}
+
+/// How long a press on a link is held before it opens the menu, and how far
+/// the pointer may drift meanwhile.
+const LINK_HOLD: Duration = Duration::from_millis(500);
+const LINK_HOLD_SLOP: f32 = 4.;
+
+/// A press at `at` held still: opens the menu there as a right-click would,
+/// after `held` has been told, so the release does not open the link.
+fn hold_for_menu<V: 'static>(
+    at: gpui::Point<gpui::Pixels>,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    held: impl FnOnce(&mut V) + 'static,
+) -> gpui::Task<()> {
+    cx.spawn_in(window, async move |view, cx| {
+        cx.background_executor().timer(LINK_HOLD).await;
+        // The window's update, not the view's: the event reaches listeners
+        // that update the view themselves.
+        let _ = cx.update(|window, cx| {
+            let moved = window.mouse_position() - at;
+            if f32::from(moved.x).abs().max(f32::from(moved.y).abs()) > LINK_HOLD_SLOP {
+                return;
+            }
+            // The press began a text selection drag; the release is eaten.
+            window.end_text_selection(cx);
+            let _ = view.update(cx, |view, _| held(view));
+            window.dispatch_event(
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    button: gpui::MouseButton::Right,
+                    position: at,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        });
+    })
 }
 
 /// The file paths in `text` (whitespace-separated words starting `/` or
@@ -2168,11 +2274,14 @@ fn attachment_link(id: i64, a: &Attachment, ink: Option<Hsla>) -> AnyElement {
         .into_any_element()
 }
 
-/// What the bubble menu's copy item says and copies: the selected text when
-/// something is selected, else the whole message.
-fn copy_choice(selected: &str, whole: &str) -> (&'static str, String) {
+/// What the bubble menu's copy item says and copies: the link the menu opened
+/// on; else the selected text when something is selected, else the whole
+/// message.
+fn copy_choice(selected: &str, whole: &str, link: Option<String>) -> (&'static str, String) {
     let sel = selected.trim();
-    if sel.is_empty() {
+    if let Some(url) = link {
+        ("Copy link", url)
+    } else if sel.is_empty() {
         ("Copy text", whole.to_string())
     } else {
         ("Copy selection", sel.to_string())
@@ -2188,6 +2297,7 @@ fn bubble_menu(
     app: &WeakEntity<SeanceApp>,
     ws: &str,
     m: &Msg,
+    link: Option<String>,
 ) -> PopupMenu {
     let mut menu = menu;
     // Reply, forward, remind and unread all live in Invoke.
@@ -2201,7 +2311,7 @@ fn bubble_menu(
     }
     // Read the selection as the menu opens: a right-click does not clear it
     // (only a left press does), and the item is built on that same click.
-    let (label, text) = copy_choice(&window.selected_text(cx), &m.text);
+    let (label, text) = copy_choice(&window.selected_text(cx), &m.text, link);
     menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
         let _ = crate::clipboard::copy_text_to_clipboard(&text, cx);
     }));
@@ -5687,18 +5797,41 @@ impl SeanceApp {
         } else {
             m.text.as_str()
         };
+        let mut links = LinkProbe::default();
         if !shown.is_empty() && !attachment_only(m) {
             let (text, markdown) = (shown.to_string(), to_markdown(shown));
+            let (probe, unpainted) = LinkProbe::new(shown);
+            links = probe.clone();
             body = body.child(
                 div()
                     .id(SharedString::from(format!("bubble-text-{}", m.id)))
+                    .relative()
                     .min_h(px(14.))
+                    // Click-and-hold on a link opens the menu.
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |a, ev: &gpui::MouseDownEvent, window, cx| {
+                            a.chat.link_held = false;
+                            let on_link =
+                                !system && ev.click_count == 1 && probe.at(ev.position).is_some();
+                            a.chat.link_hold = on_link.then(|| {
+                                hold_for_menu(ev.position, window, cx, |a: &mut Self| {
+                                    a.chat.link_held = true;
+                                })
+                            });
+                        }),
+                    )
+                    .on_scroll_wheel(cx.listener(|a, _, _, _| a.chat.link_hold = None))
                     // Capture phase, so the selection view cannot swallow it;
                     // the selection itself lands after, hence the defer.
                     .capture_any_mouse_up(cx.listener(
-                        move |_, ev: &gpui::MouseUpEvent, window, cx| {
-                            // A right or middle click must not open a link.
-                            if crate::linkguard::blocks_link_click(ev.button) {
+                        move |a, ev: &gpui::MouseUpEvent, window, cx| {
+                            a.chat.link_hold = None;
+                            let held = ev.button == gpui::MouseButton::Left
+                                && std::mem::take(&mut a.chat.link_held);
+                            // Neither a right or middle click nor the end of
+                            // a hold may open a link.
+                            if held || crate::linkguard::blocks_link_click(ev.button) {
                                 cx.stop_propagation();
                             }
                             if ev.button == gpui::MouseButton::Left && ev.click_count == 2 {
@@ -5724,7 +5857,8 @@ impl SeanceApp {
                             .into_any_element(),
                             None => view.into_any_element(),
                         }
-                    }),
+                    })
+                    .children(unpainted),
             );
         }
         let stamp = if m.ts > 0 { clock(m.ts) } else { String::new() };
@@ -5785,7 +5919,8 @@ impl SeanceApp {
             .id(SharedString::from(format!("bubble-{}", m.id)))
             .context_menu(move |menu, window, cx| {
                 let ws = ws.clone().unwrap_or_default();
-                bubble_menu(menu, window, cx, &weak, &ws, &msg)
+                let link = links.at(window.mouse_position());
+                bubble_menu(menu, window, cx, &weak, &ws, &msg, link)
             });
         // The bubble's row, with the reply arrow on the side facing the
         // middle; the row is the hover group, so the arrow stays while the
@@ -6077,6 +6212,7 @@ impl SeanceApp {
 #[cfg(test)]
 mod tests {
     use super::{circle_drop, copy_choice, glow_above, glow_below, space_key, CircleDrop};
+    use super::{shown_lines, LinkProbe};
 
     #[test]
     fn glow_shows_only_for_a_row_below_the_last_one_in_view() {
@@ -6190,17 +6326,90 @@ mod tests {
     fn copy_takes_the_selection_and_falls_back_to_the_whole_message() {
         let whole = "Hello brave new world";
         assert_eq!(
-            copy_choice("brave", whole),
+            copy_choice("brave", whole, None),
             ("Copy selection", "brave".to_string())
         );
         // Selecting by drag often catches a trailing newline or space.
         assert_eq!(
-            copy_choice("  brave \n", whole),
+            copy_choice("  brave \n", whole, None),
             ("Copy selection", "brave".to_string())
         );
         for none in ["", "   ", "\n"] {
-            assert_eq!(copy_choice(none, whole), ("Copy text", whole.to_string()));
+            assert_eq!(
+                copy_choice(none, whole, None),
+                ("Copy text", whole.to_string())
+            );
         }
+    }
+
+    #[test]
+    fn on_a_link_copy_takes_the_link_even_with_a_selection() {
+        for selected in ["", "other words"] {
+            let link = Some("https://a.b/c".to_string());
+            assert_eq!(
+                copy_choice(selected, "see it", link),
+                ("Copy link", "https://a.b/c".to_string())
+            );
+        }
+    }
+
+    #[test]
+    fn each_link_is_found_in_the_line_as_drawn() {
+        let lines = shown_lines("  é [the PR](https://a.b/1) and https://c.d/2.\nnone");
+        let (line, links) = &lines[0];
+        let found: Vec<_> = links
+            .iter()
+            .map(|(r, url)| (&line[r.clone()], url.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("the PR", "https://a.b/1"),
+                ("https://c.d/2", "https://c.d/2")
+            ]
+        );
+        assert!(lines[1].1.is_empty());
+    }
+
+    /// The probe is a second layout of the bubble's text, so it is held to
+    /// the real one: at every point, what a left click opens.
+    #[gpui::test]
+    fn the_probe_names_the_link_a_click_opens(cx: &mut gpui::TestAppContext) {
+        use gpui::{div, point, px, Context, IntoElement, Modifiers, Window};
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _};
+
+        const TEXT: &str = "first https://example.com/a/rather/long/path/that/has/to/wrap/twice \
+            end\n\n  indented [the words of a link](https://b.example/x), then words\nlast";
+        struct Bubble(LinkProbe);
+        impl gpui::Render for Bubble {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let (probe, copy) = LinkProbe::new(TEXT);
+                self.0 = probe;
+                let view = gpui_component::text::TextView::markdown("md", super::to_markdown(TEXT))
+                    .style(super::bubble_text_style())
+                    .selectable(true);
+                div()
+                    .w(px(230.))
+                    .text_sm()
+                    .child(div().relative().child(view).children(copy))
+            }
+        }
+        cx.update(gpui_component::init);
+        let (view, cx) = cx.add_window_view(|_, _| Bubble(LinkProbe::default()));
+        cx.run_until_parked();
+        let probe = view.read_with(cx, |v, _| v.0.clone());
+        let mut hit = std::collections::BTreeSet::new();
+        for y in (1..260).step_by(5) {
+            for x in (1..230).step_by(7) {
+                let at = point(px(x as f32), px(y as f32));
+                cx.update(|_, cx| cx.open_url("none:"));
+                cx.simulate_click(at, Modifiers::default());
+                let opened = cx.opened_url().filter(|u| u != "none:");
+                assert_eq!(probe.at(at), opened, "at {x},{y}");
+                hit.extend(opened);
+            }
+        }
+        assert_eq!(hit.len(), 2, "both links were clicked: {hit:?}");
     }
 
     #[test]
