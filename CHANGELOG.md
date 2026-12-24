@@ -17,6 +17,11 @@ Unreleased work can sit under `## [Unreleased]` until the version bump.
 
 ## [Unreleased]
 
+## [0.28.48] — 2026-12-24
+
+### Changed
+- tunnel test: stop probing a freed port
+
 ## [0.28.47] — 2026-12-23
 
 ### Changed
